@@ -34,15 +34,14 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     private const int MinimumRows = 3;
     private const int ScrollWheelLines = 3;
 
-    private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(60);
+    private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(100);
 
-    private static readonly TimeSpan ResizeThrottle = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan ResizeSettleDelay = TimeSpan.FromMilliseconds(80);
 
     private readonly TerminalRenderer _renderer = new TerminalRenderer();
     private readonly TerminalOptions _options = new TerminalOptions();
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _resizeTimer;
-    private DateTime _lastResizeAppliedUtc = DateTime.MinValue;
 
     private TerminalCursorRenderer _cursorRenderer = new DefaultTerminalCursorRenderer();
     private TerminalDecoder? _decoder;
@@ -253,7 +252,7 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     public TerminalControl()
     {
         _renderTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Background, Dispatcher.CurrentDispatcher, DispatcherRenderHandler);
-        _resizeTimer = new DispatcherTimer(ResizeThrottle, DispatcherPriority.Background, Dispatcher.CurrentDispatcher, OnResizeTimerTick);
+        _resizeTimer = new DispatcherTimer(ResizeSettleDelay, DispatcherPriority.Background, Dispatcher.CurrentDispatcher, OnResizeTimerTick);
 
         Focusable = true;
     }
@@ -447,29 +446,17 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
-        RequestSessionResize();
+
+        // Restart the settle timer instead of resizing per step. The session answers a resize by
+        // repainting its whole visible area (erase, redraw, and the cursor back to home first), so
+        // driving it once per cell the drag passes through strobes the content and makes the cursor
+        // jump between its real cell and the home cell. The grid is resized once the drag settles.
+        _resizeTimer.Stop();
+        _resizeTimer.Start();
     }
 
     private void OnResizeTimerTick(object? sender, EventArgs e)
     {
-        _resizeTimer.Stop();
-        ResizeSessionToBounds();
-    }
-
-    private void RequestSessionResize()
-    {
-        // Reflow live while the user drags, but at most once per throttle window. The expensive
-        // part of a resize is the shell repainting for the new size, not the syscall, so feeding
-        // ConPTY one update per pixel of drag movement would flood it. Steps that arrive inside
-        // the window are picked up by the trailing timer, so the size the drag settles on is
-        // never dropped.
-        if (DateTime.UtcNow - _lastResizeAppliedUtc < ResizeThrottle)
-        {
-            _resizeTimer.Stop();
-            _resizeTimer.Start();
-            return;
-        }
-
         _resizeTimer.Stop();
         ResizeSessionToBounds();
     }
@@ -504,11 +491,10 @@ public partial class TerminalControl : TemplatedControl, IDisposable
                 _scrollOffset = Math.Clamp(_scrollOffset + lost, 0, _decoder.Buffer.ScrollbackCount);
             }
 
-            _lastResizeAppliedUtc = DateTime.UtcNow;
-
-            // Only arm the suppression window if it is not already running. Re-arming it on every
-            // intermediate resize would keep renders suppressed for the whole duration of a drag,
-            // so the reflowed frames would only show up after the drag ended.
+            // Suppress the intermediate frames the session emits while it settles into the new
+            // size, so the control paints the finished reflow instead of a half-drawn one. The
+            // window is not extended while it is already running, or a burst of resizes would keep
+            // rendering switched off for its whole duration.
             if (_suppressRenderUntil <= DateTime.UtcNow)
                 _suppressRenderUntil = DateTime.UtcNow + ResizeRenderSuppression;
 
