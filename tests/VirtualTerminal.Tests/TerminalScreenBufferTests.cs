@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using VirtualTerminal.Model;
 
 namespace VirtualTerminal.Tests;
@@ -363,5 +363,52 @@ public class TerminalScreenBufferTests
         Assert.Equal('B', buffer.GetCell(3, 0).Character.Value); // shifted down
         Assert.Equal('C', buffer.GetCell(4, 0).Character.Value); // shifted down
         Assert.Equal('F', buffer.GetCell(5, 0).Character.Value); // outside region
+    }
+
+    [Fact]
+    public void DirtyRowsChanged_RaisedOncePerCleanToDirtyTransition()
+    {
+        using TerminalScreenBuffer buffer = new(10, 3);
+
+        for (int y = 0; y < buffer.Rows; y++)
+            buffer.MarkRowClean(y);
+
+        int raised = 0;
+        buffer.DirtyRowsChanged += (_, _) => raised++;
+
+        buffer.MarkRowDirty(1);
+        Assert.Equal(1, raised);
+
+        buffer.MarkRowDirty(1);
+        Assert.Equal(1, raised);
+
+        buffer.ClearCells(2, 0, 4);
+        Assert.Equal(2, raised);
+
+        buffer.MarkRowClean(1);
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
+    public void DirtyRowsChanged_RaisedForDecodedWritesAndResize()
+    {
+        using TerminalScreenBuffer buffer = new(20, 3);
+        using TerminalDecoder decoder = new(buffer);
+
+        for (int y = 0; y < buffer.Rows; y++)
+            buffer.MarkRowClean(y);
+
+        int raised = 0;
+        buffer.DirtyRowsChanged += (_, _) => raised++;
+
+        decoder.Write("hello"u8);
+        Assert.True(raised > 0, "decoded output should report its rows dirty");
+
+        for (int y = 0; y < buffer.Rows; y++)
+            buffer.MarkRowClean(y);
+
+        int beforeResize = raised;
+        buffer.Resize(21, 3);
+        Assert.True(raised > beforeResize, "a resize should report the grid dirty");
     }
 }

@@ -101,6 +101,8 @@ public partial class MainWindow : Window
             Background = Brushes.Black,
             TerminalFontFamily = "Cascadia Mono, Consolas, Courier New",
             CursorRenderer = new AnimatedTerminalCursorRenderer(),
+            ResizeSettleDelay = TimeSpan.Zero,
+            ResizeRenderSuppression = TimeSpan.Zero,
         };
 
         if (session != null)

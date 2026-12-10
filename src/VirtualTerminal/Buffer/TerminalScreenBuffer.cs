@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Collections;
 using System.Text;
 using VirtualTerminal.Model;
@@ -37,6 +37,14 @@ public sealed class TerminalScreenBuffer : IDisposable
     private bool[] _tabStops;
 
     private bool _disposed;
+
+    /// <summary>
+    /// Raised when a row on the active screen turns dirty, i.e. when there is something new to
+    /// paint. Raised on the thread that performed the mutation, and only on a clean-to-dirty
+    /// transition, so a burst of writes into the same row raises it once. Handlers must coalesce:
+    /// they can arrive on any thread and more often than a frame.
+    /// </summary>
+    public event EventHandler? DirtyRowsChanged;
 
     /// <summary>
     /// Gets the number of columns in the active screen.
@@ -102,7 +110,7 @@ public sealed class TerminalScreenBuffer : IDisposable
         _primary = new TerminalRow[_rows];
 
         for (int i = 0; i < _rows; i++)
-            _primary[i] = new TerminalRow(_columns);
+            _primary[i] = CreateRow(_columns);
 
         _active = _primary;
         _tabStops = new bool[_columns];
@@ -144,6 +152,16 @@ public sealed class TerminalScreenBuffer : IDisposable
     /// <returns>A reference to the requested cell.</returns>
     public ref TerminalCellInfo GetCell(int y, int x)
         => ref _active[y].Cells[x];
+
+    internal void OnRowDirtied()
+        => DirtyRowsChanged?.Invoke(this, EventArgs.Empty);
+
+    private TerminalRow CreateRow(int columns)
+    {
+        TerminalRow row = new(columns);
+        row.AttachTo(this);
+        return row;
+    }
 
     /// <summary>
     /// Gets a value indicating whether any row on the active screen is dirty.
@@ -416,7 +434,7 @@ public sealed class TerminalScreenBuffer : IDisposable
                 }
                 else
                 {
-                    _active[bottom] = new TerminalRow(_columns);
+                    _active[bottom] = CreateRow(_columns);
                 }
             }
             else
@@ -448,7 +466,7 @@ public sealed class TerminalScreenBuffer : IDisposable
                     }
                     else
                     {
-                        _active[bottom - n + 1 + i] = new TerminalRow(_columns);
+                        _active[bottom - n + 1 + i] = CreateRow(_columns);
                     }
                 }
                 else
@@ -626,7 +644,7 @@ public sealed class TerminalScreenBuffer : IDisposable
 
         for (int i = 0; i < _rows; i++)
         {
-            _alt[i] ??= new TerminalRow(_columns);
+            _alt[i] ??= CreateRow(_columns);
             if (_alt[i].Length != _columns)
                 _alt[i].Resize(_columns);
 
@@ -754,7 +772,7 @@ public sealed class TerminalScreenBuffer : IDisposable
             Array.Resize(ref grid, rows);
 
             for (int i = old; i < rows; i++)
-                grid[i] = new TerminalRow(columns);
+                grid[i] = CreateRow(columns);
         }
     }
 
@@ -781,6 +799,7 @@ public sealed class TerminalScreenBuffer : IDisposable
     {
         lock (SyncRoot)
         {
+            row.AttachTo(this);
             _scrollback.Push(row);
         }
     }

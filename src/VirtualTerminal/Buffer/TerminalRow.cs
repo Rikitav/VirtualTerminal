@@ -16,12 +16,26 @@ public sealed class TerminalRow
     /// </summary>
     public bool Wrapped;
 
-    /// <summary>
-    /// Whether this row has changed and needs to be redrawn.
-    /// </summary>
-    public bool Dirty = true;
-
     private int _length;
+    private TerminalScreenBuffer? _owner;
+    private bool _dirty = true;
+
+    /// <summary>
+    /// Whether this row has changed and needs to be redrawn. Marking a clean row dirty notifies the
+    /// owning <see cref="TerminalScreenBuffer"/>, so a renderer can react to changes instead of
+    /// polling for them.
+    /// </summary>
+    public bool Dirty
+    {
+        get => _dirty;
+        set
+        {
+            if (value && !_dirty)
+                _owner?.OnRowDirtied();
+
+            _dirty = value;
+        }
+    }
 
     /// <summary>
     /// Initializes a new row with the specified number of blank columns.
@@ -38,6 +52,8 @@ public sealed class TerminalRow
     /// Gets the number of columns in this row.
     /// </summary>
     public int Length => _length;
+
+    internal void AttachTo(TerminalScreenBuffer owner) => _owner = owner;
 
     /// <summary>
     /// Blanks every cell and clears the wrap flag.
