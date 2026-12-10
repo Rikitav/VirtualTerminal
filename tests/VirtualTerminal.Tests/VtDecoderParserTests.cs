@@ -273,13 +273,13 @@ public class VtDecoderParserTests
         public List<Rune> Prints { get; } = [];
         public List<string> PrintRuns { get; } = [];
         public List<byte> Executes { get; } = [];
-        public List<(byte Final, byte[] Intermediates)> Escapes { get; } = [];
-        public List<(byte Final, byte[] Intermediates, ParsedCsi Parameters, char PrivateMarker)> Csis { get; } = [];
+        public List<EscapeRecord> Escapes { get; } = [];
+        public List<EscapeDispatchRecord> Csis { get; } = [];
         public List<byte[]> Oscs { get; } = [];
-        public List<(byte Final, byte[] Intermediates, ParsedCsi Parameters, char PrivateMarker)> DcsHooks { get; } = [];
+        public List<EscapeDispatchRecord> DcsHooks { get; } = [];
         public List<byte> DcsPayload { get; } = [];
         public List<bool> DcsUnhooks { get; } = [];
-        public List<(byte Kind, byte[] Data)> SosPmApcs { get; } = [];
+        public List<SosPmApcRecord> SosPmApcs { get; } = [];
 
         public void Print(Rune rune) => Prints.Add(rune);
 
@@ -293,22 +293,28 @@ public class VtDecoderParserTests
         public void Execute(byte control) => Executes.Add(control);
 
         public void EscDispatch(byte final, ReadOnlySpan<byte> intermediates)
-            => Escapes.Add((final, intermediates.ToArray()));
+            => Escapes.Add(new EscapeRecord(final, intermediates.ToArray()));
 
         public void CsiDispatch(byte final, ReadOnlySpan<byte> intermediates, in CsiParams parameters, char privateMarker)
-            => Csis.Add((final, intermediates.ToArray(), new ParsedCsi(parameters), privateMarker));
+            => Csis.Add(new EscapeDispatchRecord(final, intermediates.ToArray(), new ParsedCsi(parameters), privateMarker));
 
         public void OscDispatch(ReadOnlySpan<byte> data) => Oscs.Add(data.ToArray());
 
         public void DcsHook(byte final, ReadOnlySpan<byte> intermediates, in CsiParams parameters, char privateMarker)
-            => DcsHooks.Add((final, intermediates.ToArray(), new ParsedCsi(parameters), privateMarker));
+            => DcsHooks.Add(new EscapeDispatchRecord(final, intermediates.ToArray(), new ParsedCsi(parameters), privateMarker));
 
         public void DcsPut(byte b) => DcsPayload.Add(b);
 
         public void DcsUnhook() => DcsUnhooks.Add(true);
 
-        public void SosPmApcDispatch(byte kind, ReadOnlySpan<byte> data) => SosPmApcs.Add((kind, data.ToArray()));
+        public void SosPmApcDispatch(byte kind, ReadOnlySpan<byte> data) => SosPmApcs.Add(new SosPmApcRecord(kind, data.ToArray()));
     }
+
+    private readonly record struct EscapeRecord(byte Final, byte[] Intermediates);
+
+    private readonly record struct EscapeDispatchRecord(byte Final, byte[] Intermediates, ParsedCsi Parameters, char PrivateMarker);
+
+    private readonly record struct SosPmApcRecord(byte Kind, byte[] Data);
 
     private sealed class ParsedCsi
     {

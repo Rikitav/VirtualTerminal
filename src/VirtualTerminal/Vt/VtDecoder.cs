@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 
@@ -39,33 +39,27 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
 
     private readonly IVtHandler _handler = handler ?? throw new ArgumentNullException(nameof(handler));
 
-    // UTF-8 carry buffer for split multibyte runes across Write calls (at most 4 bytes).
     private readonly byte[] _utf8Carry = new byte[4];
     private int _utf8CarryLen;
 
-    // CSI / DCS parameter accumulation.
     private int[] _paramValues = new int[16];
     private bool[] _paramSub = new bool[16];
     private int _paramCount;
     private int _accumulator;
     private bool _hasParam;
-    private bool _currentIsSub;   // is the value currently being accumulated a ':' sub-param?
-    private bool _trailingSep;    // last token before final was a separator (→ trailing empty param)
+    private bool _currentIsSub;
+    private bool _trailingSep;
 
-    // Intermediate bytes (0x20-0x2F).
     private byte[] _intermediates = new byte[8];
     private int _interCount;
 
-    // DEC private marker ('?', '>', '=', '<', '!') or '\0'.
     private char _privateMarker;
 
-    // String payloads (OSC / DCS / SOS-PM-APC) — rented from ArrayPool to avoid List<byte>.ToArray().
     private byte[]? _stringBuf;
     private int _stringLength;
     private int _stringCapacity;
-    private bool _stringSawEsc;   // for ESC \ (ST) termination inside a string state
+    private bool _stringSawEsc;
 
-    // DCS dispatch capture (final byte + private marker captured at hook time).
     private byte _dcsFinal;
 
     private State _state = State.Ground;
@@ -185,7 +179,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         }
     }
 
-    // ---- Ground ----
     private void ProcessGround(byte b)
     {
         if (b == ESC)
@@ -222,7 +215,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         }
     }
 
-    // ---- Escape ----
     private void ProcessEscape(byte b)
     {
         switch (b)
@@ -315,7 +307,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         }
     }
 
-    // ---- CSI ----
     private void ProcessCsiEntry(byte b)
     {
         if (IsDigit(b))
@@ -435,7 +426,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         ResetToGround();
     }
 
-    // ---- OSC ----
     private void ProcessOscString(byte b)
     {
         if (_stringSawEsc)
@@ -473,7 +463,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         AddStringByte(b);
     }
 
-    // ---- DCS ----
     private void ProcessDcsEntry(byte b)
     {
         if (IsDigit(b))
@@ -612,7 +601,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         _handler.DcsPut(b);
     }
 
-    // ---- SOS / PM / APC ----
     private void ProcessSosPmApc(byte b)
     {
         if (_stringSawEsc)
@@ -649,7 +637,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         AddStringByte(b);
     }
 
-    // ---- Accumulation helpers ----
     private static bool IsDigit(byte b)
         => b >= 0x30 && b <= 0x39;
 
@@ -778,7 +765,6 @@ public sealed class VtDecoder(IVtHandler handler) : IDisposable
         ResetStringBuffer();
     }
 
-    // ---- UTF-8 decoding ----
     /// <summary>
     /// Handles a run of printable bytes seen in Ground state: resolves any pending carry bytes,
     /// decodes every complete rune in a single pass directly from the span, and dispatches them as

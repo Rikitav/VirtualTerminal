@@ -64,7 +64,7 @@ public sealed class StreamTerminalTransport : ITerminalTransport
     /// <summary>
     /// Creates a connected pair of in-memory duplex transports for testing or in-process communication.
     /// </summary>
-    public static (StreamTerminalTransport Client, StreamTerminalTransport Server) CreateInMemoryPair(PipeOptions? options = null)
+    public static TransportPair CreateInMemoryPair(PipeOptions? options = null)
     {
         options ??= PipeOptions.Default;
         Pipe pipeAtoB = new(options);
@@ -73,7 +73,7 @@ public sealed class StreamTerminalTransport : ITerminalTransport
         StreamTerminalTransport transportA = new(pipeBtoA.Reader, pipeAtoB.Writer);
         StreamTerminalTransport transportB = new(pipeAtoB.Reader, pipeBtoA.Writer);
 
-        return (transportA, transportB);
+        return new TransportPair(transportA, transportB);
     }
 
     /// <inheritdoc />
@@ -138,3 +138,9 @@ public sealed class StreamTerminalTransport : ITerminalTransport
         }
     }
 }
+
+/// <summary>
+/// The two ends of a connected in-memory transport pair returned by
+/// <see cref="StreamTerminalTransport.CreateInMemoryPair"/>.
+/// </summary>
+public readonly record struct TransportPair(StreamTerminalTransport Client, StreamTerminalTransport Server);

@@ -6,7 +6,8 @@ namespace VirtualTerminal.Buffer;
 public sealed class TerminalRow
 {
     /// <summary>
-    /// The cell array for this row.
+    /// The cell array for this row. The array length is an allocation capacity that may exceed
+    /// <see cref="Length"/>; only the first <see cref="Length"/> cells belong to the row.
     /// </summary>
     public TerminalCellInfo[] Cells;
 
@@ -20,27 +21,30 @@ public sealed class TerminalRow
     /// </summary>
     public bool Dirty = true;
 
+    private int _length;
+
     /// <summary>
     /// Initializes a new row with the specified number of blank columns.
     /// </summary>
     /// <param name="columns">The number of columns in the row.</param>
     public TerminalRow(int columns)
     {
-        Cells = new TerminalCellInfo[columns];
+        _length = Math.Max(0, columns);
+        Cells = new TerminalCellInfo[CapacityFor(_length)];
         Clear();
     }
 
     /// <summary>
-    /// Gets the number of cells in this row.
+    /// Gets the number of columns in this row.
     /// </summary>
-    public int Length => Cells.Length;
+    public int Length => _length;
 
     /// <summary>
     /// Blanks every cell and clears the wrap flag.
     /// </summary>
     public void Clear()
     {
-        Array.Fill(Cells, TerminalCellInfo.Blank);
+        Cells.AsSpan(0, _length).Fill(TerminalCellInfo.Blank);
         Wrapped = false;
         Dirty = true;
     }
@@ -50,7 +54,7 @@ public sealed class TerminalRow
     /// </summary>
     public void ClearRange(int start, int count)
     {
-        int end = Math.Min(start + count, Cells.Length);
+        int end = Math.Min(start + count, _length);
         int actual = end - start;
         if (actual <= 0)
             return;
@@ -62,30 +66,42 @@ public sealed class TerminalRow
     /// <summary>
     /// Returns the row cells as a span.
     /// </summary>
-    /// <returns>A span over the row's cell array.</returns>
-    public Span<TerminalCellInfo> AsSpan() => Cells;
+    /// <returns>A span over the row's cells.</returns>
+    public Span<TerminalCellInfo> AsSpan() => Cells.AsSpan(0, _length);
 
     /// <summary>
     /// Gets a reference to the cell at the specified column.
     /// </summary>
-    /// <param name="x">The zero-based column index.</param>
-    /// <returns>A reference to the cell at column <paramref name="x"/>.</returns>
     public ref TerminalCellInfo this[int x] => ref Cells[x];
 
     /// <summary>
-    /// Grows or shrinks the cell array, preserving the surviving cells.
+    /// Changes the row width. The backing array only ever grows, so a grid resize stops
+    /// reallocating once a row is as wide as the widest it has been. Newly exposed cells are
+    /// blanked, so the row reads exactly like a freshly sized one.
     /// </summary>
     public void Resize(int newColumns)
     {
-        if (newColumns == Cells.Length)
+        newColumns = Math.Max(0, newColumns);
+        if (newColumns == _length)
             return;
 
-        int oldLength = Cells.Length;
-        Array.Resize(ref Cells, newColumns);
+        if (newColumns > _length)
+        {
+            if (newColumns > Cells.Length)
+                Array.Resize(ref Cells, CapacityFor(newColumns));
 
-        if (newColumns > oldLength)
-            Cells.AsSpan(oldLength, newColumns - oldLength).Fill(TerminalCellInfo.Blank);
+            Cells.AsSpan(_length, newColumns - _length).Fill(TerminalCellInfo.Blank);
+        }
 
+        _length = newColumns;
         Dirty = true;
+    }
+
+    private static int CapacityFor(int columns)
+    {
+        if (columns <= 0)
+            return 0;
+
+        return Math.Max(columns + (columns >> 2), 32);
     }
 }

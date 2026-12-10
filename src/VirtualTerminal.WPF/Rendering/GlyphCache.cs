@@ -14,7 +14,7 @@ public sealed class GlyphCache : IDisposable
     private static readonly FontFamily _defaultFont = new FontFamily("Consolas");
 
     private readonly List<GlyphTypeface> _fallbacks = [];
-    private readonly Dictionary<int, (GlyphTypeface Tf, ushort Glyph)> _cache = [];
+    private readonly Dictionary<int, GlyphLookup> _cache = [];
 
     private GlyphTypeface? _primary;
     private FontFamily _fontFamily = _defaultFont;
@@ -140,10 +140,10 @@ public sealed class GlyphCache : IDisposable
     /// <summary>
     /// Resolves the (typeface, glyph) for a codepoint, trying fallbacks when absent.
     /// </summary>
-    public (GlyphTypeface Tf, ushort Glyph) GetGlyph(Rune rune)
+    public GlyphLookup GetGlyph(Rune rune)
     {
         int cp = rune.Value;
-        if (_cache.TryGetValue(cp, out (GlyphTypeface Tf, ushort Glyph) hit))
+        if (_cache.TryGetValue(cp, out GlyphLookup hit))
             return hit;
 
         GlyphTypeface primary = Primary;
@@ -172,7 +172,7 @@ public sealed class GlyphCache : IDisposable
             rawGlyph = 0;
         }
 
-        (GlyphTypeface tf, ushort g) result = (tf, rawGlyph);
+        GlyphLookup result = new(tf, rawGlyph);
         _cache[cp] = result;
         return result;
     }
@@ -204,3 +204,8 @@ public sealed class GlyphCache : IDisposable
         _cache.Clear();
     }
 }
+
+/// <summary>
+/// The typeface and glyph index a codepoint resolves to.
+/// </summary>
+public readonly record struct GlyphLookup(GlyphTypeface Typeface, ushort Glyph);

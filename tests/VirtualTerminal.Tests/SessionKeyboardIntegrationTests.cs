@@ -20,7 +20,6 @@ public class SessionKeyboardIntegrationTests
     private static TerminalState StateOf(ITerminalSession session)
         => ((TerminalDecoder)session.Decoder).State;
 
-    // ---- Base session behavior ----
 
     [Fact]
     public void Write_RaisesBufferUpdated()
@@ -126,7 +125,6 @@ public class SessionKeyboardIntegrationTests
         Assert.Equal(0, session.AvailableDataLength);
     }
 
-    // ---- Keyboard encoder ----
 
     [Fact]
     public void Arrow_Down_SendsEscBracketB()
@@ -251,7 +249,6 @@ public class SessionKeyboardIntegrationTests
         Assert.Equal("paste", wrapped);
     }
 
-    // ---- Keyboard -> decoder integration ----
 
     [Fact]
     public void ArrowRight_EncodedAndWritten_MovesCursorRight()
@@ -319,7 +316,6 @@ public class SessionKeyboardIntegrationTests
         Assert.True(StateOf(session).CursorX > 0);
     }
 
-    // ---- Keyboard -> canonical session integration ----
 
     [Fact]
     public void CanonicalSession_TypedText_AppendsToBuffer()

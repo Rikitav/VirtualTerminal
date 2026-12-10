@@ -65,7 +65,6 @@ internal sealed class TerminalControlAutomationPeer : ControlAutomationPeer, IVa
         return base.GetProviderCore(patternInterface);
     }
 
-    // ---- IValueProvider ----
 
     /// <inheritdoc />
     public string Value => TerminalControl.GetAccessibleText();

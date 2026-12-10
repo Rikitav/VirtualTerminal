@@ -288,7 +288,6 @@ public sealed class TerminalState
     /// </summary>
     public TerminalModes Modes = new();
 
-    // DECSC saved state.
     /// <summary>
     /// The saved cursor column from <see cref="SaveCursor"/>.
     /// </summary>

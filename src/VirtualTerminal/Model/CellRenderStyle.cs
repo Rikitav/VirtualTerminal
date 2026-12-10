@@ -123,12 +123,11 @@ public readonly struct CellRenderStyle : IEquatable<CellRenderStyle>
     /// <summary>
     /// Gets the blink style (slow, rapid, or none).
     /// </summary>
-    public Blink Blink => (Flags & CellStyleFlags.BlinkSlow, Flags & CellStyleFlags.BlinkRapid) switch
-    {
-        (_, CellStyleFlags.BlinkRapid) => Blink.Rapid,
-        (CellStyleFlags.BlinkSlow, _) => Blink.Slow,
-        _ => Blink.None,
-    };
+    public Blink Blink => (Flags & CellStyleFlags.BlinkRapid) != 0
+        ? Blink.Rapid
+        : (Flags & CellStyleFlags.BlinkSlow) != 0
+            ? Blink.Slow
+            : Blink.None;
 
     /// <summary>
     /// A clean default: default foreground/background, no attributes.

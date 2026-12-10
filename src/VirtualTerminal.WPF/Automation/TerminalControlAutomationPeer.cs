@@ -62,7 +62,6 @@ internal sealed class TerminalControlAutomationPeer : FrameworkElementAutomation
     protected override bool IsKeyboardFocusableCore()
         => true;
 
-    // ---- ITextProvider ----
 
     /// <inheritdoc />
     public ITextRangeProvider DocumentRange

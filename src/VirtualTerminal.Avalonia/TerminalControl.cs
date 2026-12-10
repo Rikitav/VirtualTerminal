@@ -30,20 +30,19 @@ namespace VirtualTerminal;
 /// </summary>
 public partial class TerminalControl : TemplatedControl, IDisposable
 {
-    // Sanity limits for the terminal grid. Sizes below this (especially 1 column)
-    // make ConPTY and most shells behave badly (reset/crash).
     private const int MinimumColumns = 10;
     private const int MinimumRows = 3;
     private const int ScrollWheelLines = 3;
 
-    // After a resize, suppress intermediate renders for a short time so ConPTY's
-    // reflow output can accumulate and we show the final frame instead of partial/blank states.
-    private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(60);
+
+    private static readonly TimeSpan ResizeThrottle = TimeSpan.FromMilliseconds(40);
 
     private readonly TerminalRenderer _renderer = new TerminalRenderer();
     private readonly TerminalOptions _options = new TerminalOptions();
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _resizeTimer;
+    private DateTime _lastResizeAppliedUtc = DateTime.MinValue;
 
     private TerminalCursorRenderer _cursorRenderer = new DefaultTerminalCursorRenderer();
     private TerminalDecoder? _decoder;
@@ -52,23 +51,16 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     private int _lastCursorX = -1;
     private int _lastCursorY = -1;
 
-    // Text selection (mouse drag).
     private TerminalSelection? _selection;
     private bool _isSelecting;
     private Point _selectStart;
 
-    // When the running app has enabled xterm mouse tracking, mouse events are forwarded
-    // to it instead of being used for local selection and scrollback navigation. Holds the
-    // button currently held by the user while forwarding, so motion and release can be
-    // reported in button-event mode.
     private TerminalMouseButton? _trackedButton;
 
-    // Scrollback navigation (mouse wheel). 0 = live at the bottom; >0 = rows scrolled back into history.
     private int _scrollOffset;
 
     private DateTime _suppressRenderUntil = DateTime.MinValue;
 
-    // 1 while a redraw is already queued on the UI thread; see RequestRender.
     private int _renderPosted;
 
     /// <summary>
@@ -206,7 +198,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     /// </summary>
     public Point CursorPosition => _decoder is null ? default : new Point(_decoder.State.CursorX, _decoder.State.CursorY);
 
-    // ---- Commands ----
     /// <summary>
     /// Copies the current selection to the clipboard.
     /// </summary>
@@ -262,7 +253,7 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     public TerminalControl()
     {
         _renderTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Background, Dispatcher.CurrentDispatcher, DispatcherRenderHandler);
-        _resizeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, Dispatcher.CurrentDispatcher, (s, e) => { _resizeTimer!.Stop(); ResizeSessionToBounds(); });
+        _resizeTimer = new DispatcherTimer(ResizeThrottle, DispatcherPriority.Background, Dispatcher.CurrentDispatcher, OnResizeTimerTick);
 
         Focusable = true;
     }
@@ -293,7 +284,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         InvalidateVisual();
     }
 
-    // ---- Property change handling ----
     /// <inheritdoc/>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -417,7 +407,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         }
     }
 
-    // ---- Lifecycle ----
     /// <inheritdoc/>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -458,11 +447,31 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
+        RequestSessionResize();
+    }
 
-        // Debounce rapid resize events. ConPTY reflow is expensive and produces garbage
-        // if we call it for every intermediate pixel change.
+    private void OnResizeTimerTick(object? sender, EventArgs e)
+    {
         _resizeTimer.Stop();
-        _resizeTimer.Start();
+        ResizeSessionToBounds();
+    }
+
+    private void RequestSessionResize()
+    {
+        // Reflow live while the user drags, but at most once per throttle window. The expensive
+        // part of a resize is the shell repainting for the new size, not the syscall, so feeding
+        // ConPTY one update per pixel of drag movement would flood it. Steps that arrive inside
+        // the window are picked up by the trailing timer, so the size the drag settles on is
+        // never dropped.
+        if (DateTime.UtcNow - _lastResizeAppliedUtc < ResizeThrottle)
+        {
+            _resizeTimer.Stop();
+            _resizeTimer.Start();
+            return;
+        }
+
+        _resizeTimer.Stop();
+        ResizeSessionToBounds();
     }
 
     private void ResizeSessionToBounds()
@@ -495,12 +504,18 @@ public partial class TerminalControl : TemplatedControl, IDisposable
                 _scrollOffset = Math.Clamp(_scrollOffset + lost, 0, _decoder.Buffer.ScrollbackCount);
             }
 
-            _suppressRenderUntil = DateTime.UtcNow + ResizeRenderSuppression;
+            _lastResizeAppliedUtc = DateTime.UtcNow;
+
+            // Only arm the suppression window if it is not already running. Re-arming it on every
+            // intermediate resize would keep renders suppressed for the whole duration of a drag,
+            // so the reflowed frames would only show up after the drag ended.
+            if (_suppressRenderUntil <= DateTime.UtcNow)
+                _suppressRenderUntil = DateTime.UtcNow + ResizeRenderSuppression;
+
             InvalidateVisual();
         }
     }
 
-    // ---- Rendering ----
     /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
@@ -519,37 +534,44 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         IReadOnlyList<TerminalRow>? scrollback = _scrollOffset > 0 ? buf.GetScrollback() : null;
         TerminalSelection? sel = _scrollOffset > 0 ? null : _selection;
 
+        double padLeft = Padding.Left;
+        double padTop = Padding.Top;
+
         if (Background is not null)
         {
-            double bgW = Math.Max(0, Bounds.Width - Padding.Left - Padding.Right);
-            double bgH = Math.Max(0, Bounds.Height - Padding.Top - Padding.Bottom);
-            context.DrawRectangle(Background, null, new Rect(Padding.Left, Padding.Top, bgW, bgH));
+            double bgW = Math.Max(0, Bounds.Width - padLeft - Padding.Right);
+            double bgH = Math.Max(0, Bounds.Height - padTop - Padding.Bottom);
+            context.DrawRectangle(Background, null, new Rect(padLeft, padTop, bgW, bgH));
         }
 
         Size cell = _renderer.CellSize;
-        lock (buf.SyncRoot)
+
+        // Clipping to the control keeps a grid that is momentarily larger than the control
+        // (between a window resize and the debounced reflow) from bleeding into siblings, and
+        // lets the compositor cull everything outside. The grid is painted under a single
+        // padding transform rather than a transform push/pop per row.
+        using (context.PushClip(new Rect(Bounds.Size)))
+        using (context.PushTransform(Matrix.CreateTranslation(padLeft, padTop)))
         {
-            int rows = buf.Rows;
-            for (int y = 0; y < rows; y++)
+            lock (buf.SyncRoot)
             {
-                double yPos = Padding.Top + y * cell.Height;
-                using (context.PushTransform(Matrix.CreateTranslation(Padding.Left, yPos)))
+                int rows = buf.Rows;
+                double rowHeight = cell.Height;
+
+                for (int y = 0; y < rows; y++)
                 {
                     Span<TerminalCellInfo> cells = GetRowCells(buf, scrollback, y);
-                    _renderer.RenderRow(context, cells, sel, y);
+                    _renderer.RenderRow(context, cells, sel, y, y * rowHeight);
                 }
+
+                RenderCursorVisual(context);
+
+                for (int i = 0; i < rows; i++)
+                    buf.MarkRowClean(i);
             }
-
-            RenderCursorVisual(context);
-
-            for (int i = 0; i < buf.Rows; i++)
-                buf.MarkRowClean(i);
         }
     }
 
-    // Polls for buffer writes that arrive without a BufferUpdated notification (direct decoder
-    // writes such as Clear) and recovers the frame that resize suppression deliberately dropped.
-    // The timer never drives a repaint by itself, so an idle control stays idle.
     private void DispatcherRenderHandler(object? sender, EventArgs e)
     {
         TerminalScreenBuffer? buf = _decoder?.Buffer;
@@ -602,9 +624,11 @@ public partial class TerminalControl : TemplatedControl, IDisposable
             {
                 _lastCursorX = state.CursorX;
                 _lastCursorY = state.CursorY;
+
+                // Grid coordinates: the padding translation is already on the drawing context.
                 _cursorRenderer.MoveTo(new Rect(
-                    Padding.Left + state.CursorX * cell.Width,
-                    Padding.Top + state.CursorY * cell.Height,
+                    state.CursorX * cell.Width,
+                    state.CursorY * cell.Height,
                     cell.Width,
                     cell.Height));
             }
@@ -623,7 +647,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         }
     }
 
-    // ---- Focus ----
     /// <inheritdoc/>
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
@@ -644,7 +667,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         InvalidateVisual();
     }
 
-    // ---- Keyboard input ----
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -765,7 +787,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         e.Handled = true;
     }
 
-    // ---- Pointer helpers ----
     /// <summary>
     /// Gets the cell position under the specified pointer event, or (-1,-1) if outside the terminal surface.
     /// </summary>
@@ -786,11 +807,9 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         return new Point(col, row);
     }
 
-    // ---- Mouse forwarding (xterm mouse tracking) ----
     private bool IsMouseReporting()
         => _decoder is not null && _decoder.State.Modes.MouseTracking != MouseTrackingMode.Off;
 
-    // Shift bypasses tracking so the user can still copy text from a mouse-owning app.
     private static bool ShouldForwardToApp(bool reporting, KeyModifiers modifiers)
         => reporting && (modifiers & KeyModifiers.Shift) == 0;
 
@@ -813,7 +832,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         return mode == MouseTrackingMode.AnyEvent || (mode == MouseTrackingMode.ButtonEvent && _trackedButton is not null);
     }
 
-    // ---- Mouse selection ----
     /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -948,7 +966,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         }
     }
 
-    // ---- Scrollback navigation ----
     /// <inheritdoc/>
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
@@ -1097,7 +1114,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         CurrentSession.Append(KeyboardEncoder.WrapBracketedPaste(text, bracketed));
     }
 
-    // ---- Session events ----
     private void OnSessionBufferUpdated(object? sender, EventArgs e) => RequestRender();
 
     /// <summary>
@@ -1113,7 +1129,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
             return buf.GetAllText();
     }
 
-    // ---- Dispose ----
     /// <summary>
     /// Stops timers, detaches from the decoder and releases rendering resources.
     /// </summary>
@@ -1140,7 +1155,6 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    // ---- StyledProperty registrations ----
     /// <summary>
     /// Defines the <see cref="CurrentSession"/> styled property.
     /// </summary>

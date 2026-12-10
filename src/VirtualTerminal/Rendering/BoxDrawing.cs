@@ -261,68 +261,87 @@ public static class BoxDrawing
     /// <summary>
     /// Attempts to decompose a block-element rune into one or more normalized relative sub-rectangles.
     /// </summary>
+    /// <param name="rune">The rune to decompose.</param>
+    /// <param name="rects">
+    /// The sub-rectangles for the rune. The returned array is a cached, shared instance — callers
+    /// must treat it as read-only. Allocations here would otherwise happen once per block cell per
+    /// rendered frame.
+    /// </param>
+    /// <returns><see langword="true"/> when the rune decomposes into at least one rectangle.</returns>
     public static bool TryGetBlockRects(Rune rune, out BlockRect[] rects)
     {
         int v = rune.Value;
         if (v is < 0x2580 or > 0x259F)
         {
-            rects = [];
+            rects = EmptyBlockRects;
             return false;
         }
 
-        rects = v switch
-        {
-            // Full block
-            0x2588 => [new BlockRect(0, 0, 1.0, 1.0)],
-
-            // Upper half
-            0x2580 => [new BlockRect(0, 0, 1.0, 0.5)],
-
-            // Lower blocks: 1/8 to 7/8
-            0x2581 => [new BlockRect(0, 7.0 / 8.0, 1.0, 1.0 / 8.0)],
-            0x2582 => [new BlockRect(0, 6.0 / 8.0, 1.0, 2.0 / 8.0)],
-            0x2583 => [new BlockRect(0, 5.0 / 8.0, 1.0, 3.0 / 8.0)],
-            0x2584 => [new BlockRect(0, 4.0 / 8.0, 1.0, 4.0 / 8.0)], // lower half
-            0x2585 => [new BlockRect(0, 3.0 / 8.0, 1.0, 5.0 / 8.0)],
-            0x2586 => [new BlockRect(0, 2.0 / 8.0, 1.0, 6.0 / 8.0)],
-            0x2587 => [new BlockRect(0, 1.0 / 8.0, 1.0, 7.0 / 8.0)],
-
-            // Left blocks: 7/8 down to 1/8
-            0x2589 => [new BlockRect(0, 0, 7.0 / 8.0, 1.0)],
-            0x258A => [new BlockRect(0, 0, 6.0 / 8.0, 1.0)],
-            0x258B => [new BlockRect(0, 0, 5.0 / 8.0, 1.0)],
-            0x258C => [new BlockRect(0, 0, 4.0 / 8.0, 1.0)], // left half
-            0x258D => [new BlockRect(0, 0, 3.0 / 8.0, 1.0)],
-            0x258E => [new BlockRect(0, 0, 2.0 / 8.0, 1.0)],
-            0x258F => [new BlockRect(0, 0, 1.0 / 8.0, 1.0)],
-
-            // Right half and right 1/8
-            0x2590 => [new BlockRect(0.5, 0, 0.5, 1.0)],
-            0x2595 => [new BlockRect(7.0 / 8.0, 0, 1.0 / 8.0, 1.0)],
-
-            // Upper 1/8
-            0x2594 => [new BlockRect(0, 0, 1.0, 1.0 / 8.0)],
-
-            // Shades
-            0x2591 => [new BlockRect(0, 0, 1.0, 1.0, alpha: 0.25)],
-            0x2592 => [new BlockRect(0, 0, 1.0, 1.0, alpha: 0.50)],
-            0x2593 => [new BlockRect(0, 0, 1.0, 1.0, alpha: 0.75)],
-
-            // Quadrant blocks
-            0x2596 => [new BlockRect(0, 0.5, 0.5, 0.5)],                                    // Quadrant lower left
-            0x2597 => [new BlockRect(0.5, 0.5, 0.5, 0.5)],                                  // Quadrant lower right
-            0x2598 => [new BlockRect(0, 0, 0.5, 0.5)],                                      // Quadrant upper left
-            0x259D => [new BlockRect(0.5, 0, 0.5, 0.5)],                                    // Quadrant upper right
-            0x2599 => [new BlockRect(0, 0, 0.5, 0.5), new BlockRect(0, 0.5, 1.0, 0.5)],     // Upper left and lower left/right
-            0x259A => [new BlockRect(0, 0, 0.5, 0.5), new BlockRect(0.5, 0.5, 0.5, 0.5)],   // Upper left and lower right (diagonal)
-            0x259B => [new BlockRect(0, 0, 1.0, 0.5), new BlockRect(0, 0.5, 0.5, 0.5)],     // Upper left/right and lower left
-            0x259C => [new BlockRect(0, 0, 1.0, 0.5), new BlockRect(0.5, 0.5, 0.5, 0.5)],   // Upper left/right and lower right
-            0x259E => [new BlockRect(0.5, 0, 0.5, 0.5), new BlockRect(0, 0.5, 0.5, 0.5)],   // Upper right and lower left (diagonal)
-            0x259F => [new BlockRect(0.5, 0, 0.5, 0.5), new BlockRect(0, 0.5, 1.0, 0.5)],   // Upper right and lower left/right
-
-            _ => [],
-        };
-
+        rects = BlockRectTable[v - 0x2580];
         return rects.Length > 0;
+    }
+
+    private static readonly BlockRect[] EmptyBlockRects = [];
+
+    private static readonly BlockRect[][] BlockRectTable = BuildBlockRectTable();
+
+    private static BlockRect[][] BuildBlockRectTable()
+    {
+        BlockRect[][] table = new BlockRect[0x20][];
+        for (int i = 0; i < table.Length; i++)
+            table[i] = EmptyBlockRects;
+
+        static void Set(BlockRect[][] table, int codepoint, params BlockRect[] rects)
+            => table[codepoint - 0x2580] = rects;
+
+        // Full block
+        Set(table, 0x2588, new BlockRect(0, 0, 1.0, 1.0));
+
+        // Upper half
+        Set(table, 0x2580, new BlockRect(0, 0, 1.0, 0.5));
+
+        // Lower blocks: 1/8 to 7/8
+        Set(table, 0x2581, new BlockRect(0, 7.0 / 8.0, 1.0, 1.0 / 8.0));
+        Set(table, 0x2582, new BlockRect(0, 6.0 / 8.0, 1.0, 2.0 / 8.0));
+        Set(table, 0x2583, new BlockRect(0, 5.0 / 8.0, 1.0, 3.0 / 8.0));
+        Set(table, 0x2584, new BlockRect(0, 4.0 / 8.0, 1.0, 4.0 / 8.0)); // lower half
+        Set(table, 0x2585, new BlockRect(0, 3.0 / 8.0, 1.0, 5.0 / 8.0));
+        Set(table, 0x2586, new BlockRect(0, 2.0 / 8.0, 1.0, 6.0 / 8.0));
+        Set(table, 0x2587, new BlockRect(0, 1.0 / 8.0, 1.0, 7.0 / 8.0));
+
+        // Left blocks: 7/8 down to 1/8
+        Set(table, 0x2589, new BlockRect(0, 0, 7.0 / 8.0, 1.0));
+        Set(table, 0x258A, new BlockRect(0, 0, 6.0 / 8.0, 1.0));
+        Set(table, 0x258B, new BlockRect(0, 0, 5.0 / 8.0, 1.0));
+        Set(table, 0x258C, new BlockRect(0, 0, 4.0 / 8.0, 1.0)); // left half
+        Set(table, 0x258D, new BlockRect(0, 0, 3.0 / 8.0, 1.0));
+        Set(table, 0x258E, new BlockRect(0, 0, 2.0 / 8.0, 1.0));
+        Set(table, 0x258F, new BlockRect(0, 0, 1.0 / 8.0, 1.0));
+
+        // Right half and right 1/8
+        Set(table, 0x2590, new BlockRect(0.5, 0, 0.5, 1.0));
+        Set(table, 0x2595, new BlockRect(7.0 / 8.0, 0, 1.0 / 8.0, 1.0));
+
+        // Upper 1/8
+        Set(table, 0x2594, new BlockRect(0, 0, 1.0, 1.0 / 8.0));
+
+        // Shades
+        Set(table, 0x2591, new BlockRect(0, 0, 1.0, 1.0, alpha: 0.25));
+        Set(table, 0x2592, new BlockRect(0, 0, 1.0, 1.0, alpha: 0.50));
+        Set(table, 0x2593, new BlockRect(0, 0, 1.0, 1.0, alpha: 0.75));
+
+        // Quadrant blocks
+        Set(table, 0x2596, new BlockRect(0, 0.5, 0.5, 0.5));                                    // Quadrant lower left
+        Set(table, 0x2597, new BlockRect(0.5, 0.5, 0.5, 0.5));                                  // Quadrant lower right
+        Set(table, 0x2598, new BlockRect(0, 0, 0.5, 0.5));                                      // Quadrant upper left
+        Set(table, 0x259D, new BlockRect(0.5, 0, 0.5, 0.5));                                    // Quadrant upper right
+        Set(table, 0x2599, new BlockRect(0, 0, 0.5, 0.5), new BlockRect(0, 0.5, 1.0, 0.5));     // Upper left and lower left/right
+        Set(table, 0x259A, new BlockRect(0, 0, 0.5, 0.5), new BlockRect(0.5, 0.5, 0.5, 0.5));   // Upper left and lower right (diagonal)
+        Set(table, 0x259B, new BlockRect(0, 0, 1.0, 0.5), new BlockRect(0, 0.5, 0.5, 0.5));     // Upper left/right and lower left
+        Set(table, 0x259C, new BlockRect(0, 0, 1.0, 0.5), new BlockRect(0.5, 0.5, 0.5, 0.5));   // Upper left/right and lower right
+        Set(table, 0x259E, new BlockRect(0.5, 0, 0.5, 0.5), new BlockRect(0, 0.5, 0.5, 0.5));   // Upper right and lower left (diagonal)
+        Set(table, 0x259F, new BlockRect(0.5, 0, 0.5, 0.5), new BlockRect(0, 0.5, 1.0, 0.5));   // Upper right and lower left/right
+
+        return table;
     }
 }

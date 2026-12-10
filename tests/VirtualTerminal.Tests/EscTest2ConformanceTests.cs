@@ -8,9 +8,6 @@ namespace VirtualTerminal.Tests;
 /// </summary>
 public class EscTest2ConformanceTests
 {
-    // ==========================================
-    // 1. Cursor Positioning (CUP, HVP, CHA, VPA)
-    // ==========================================
 
     [Fact]
     public void Test_CUP_DefaultParameters_MovesToTopLeft()
@@ -83,9 +80,6 @@ public class EscTest2ConformanceTests
         t.AssertCursor(24, 10);
     }
 
-    // ==========================================
-    // 2. Cursor Relative Movement (CUU, CUD, CUF, CUB, CNL, CPL)
-    // ==========================================
 
     [Fact]
     public void Test_CursorRelativeMoves_ClampedToBoundaries()
@@ -125,9 +119,6 @@ public class EscTest2ConformanceTests
         t.AssertCursor(4, 1);
     }
 
-    // ==========================================
-    // 3. Erase in Display (ED) & Erase in Line (EL)
-    // ==========================================
 
     [Fact]
     public void Test_ED_Mode0_CursorToEndOfScreen()
@@ -192,9 +183,6 @@ public class EscTest2ConformanceTests
         t.AssertLine(3, "");
     }
 
-    // ==========================================
-    // 4. Character & Line Insert / Delete (ICH, DCH, IL, DL, ECH)
-    // ==========================================
 
     [Fact]
     public void Test_ICH_InsertCharacters()
@@ -260,9 +248,6 @@ public class EscTest2ConformanceTests
         t.AssertLine(4, "");
     }
 
-    // ==========================================
-    // 5. Terminal Reports & Queries (DSR, CPR, DA)
-    // ==========================================
 
     [Fact]
     public void Test_DSR_CursorPositionReport()
@@ -292,9 +277,6 @@ public class EscTest2ConformanceTests
         t.AssertResponseContains("\x1b[?");
     }
 
-    // ==========================================
-    // 6. Scrolling Margins (DECSTBM & DECSLRM)
-    // ==========================================
 
     [Fact]
     public void Test_DECSTBM_RestrictsScrolling()
@@ -379,9 +361,6 @@ public class EscTest2ConformanceTests
         Assert.Equal("89", t.GetLineText(2).Substring(8, 2));
     }
 
-    // ==========================================
-    // 7. DEC Rectangle Operations (DECRQCRA, DECERA, DECFRA)
-    // ==========================================
 
     [Fact]
     public void Test_DECRQCRA_RectangleChecksum()
@@ -418,9 +397,6 @@ public class EscTest2ConformanceTests
         t.AssertLine(3, "XX###  XXX", trimTrailing: false);
     }
 
-    // ==========================================
-    // 8. DECRQSS (Request Status String)
-    // ==========================================
 
     [Fact]
     public void Test_DECRQSS_StatusStringInquiries()
@@ -448,9 +424,6 @@ public class EscTest2ConformanceTests
         t.AssertResponse("\x1bP0$r\x1b\\");
     }
 
-    // ==========================================
-    // 9. DEC Special Graphics & Shift-In / Shift-Out
-    // ==========================================
 
     [Fact]
     public void Test_DEC_SpecialGraphics_And_ShiftInOut()
@@ -474,9 +447,6 @@ public class EscTest2ConformanceTests
         t.AssertLine(3, "lqk");
     }
 
-    // ==========================================
-    // 10. OSC Color Queries & Synchronized Output
-    // ==========================================
 
     [Fact]
     public void Test_OSC_ColorQueries()

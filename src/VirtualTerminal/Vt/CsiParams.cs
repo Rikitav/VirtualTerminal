@@ -70,6 +70,12 @@ public readonly struct CsiParams
         /// <summary>
         /// Gets the current parameter index, value, and sub-parameter flag.
         /// </summary>
-        public readonly (int Index, int Value, bool IsSubParam) Current => (_i, _p._values[_i], _p._sub[_i]);
+        public readonly CsiParam Current => new(_i, _p._values[_i], _p._sub[_i]);
     }
 }
+
+/// <summary>
+/// A single CSI/DCS parameter: its index, numeric value, and whether it was introduced by a
+/// <c>':'</c> sub-parameter separator rather than by <c>';'</c>.
+/// </summary>
+public readonly record struct CsiParam(int Index, int Value, bool IsSubParam);

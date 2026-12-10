@@ -17,7 +17,6 @@ public class SecureShellSession : TerminalSession
     private const int MaxReconnectAttempts = 3;
     private const int ReconnectDelayMs = 2000;
 
-    //private readonly Lock _connectLock;
     private readonly bool _ownsClient;
 
     private ISshClient? _client;

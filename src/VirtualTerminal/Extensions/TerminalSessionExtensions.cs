@@ -10,7 +10,6 @@ namespace VirtualTerminal.Extensions;
 /// </summary>
 public static class TerminalSessionExtensions
 {
-    // Terminals expect a single CR as the Enter key, not the OS newline (CRLF on Windows).
     private static readonly string _newLine = "\r";
     private static readonly string _clearSeq = "\x1b[2J\x1b[H";
 

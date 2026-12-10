@@ -43,7 +43,6 @@ public partial class TerminalControl : Control, IDisposable
     private bool _invalidatePending;
     private bool _disposed;
 
-    // Text selection (mouse drag).
     private TerminalSelection? _selection;
     private bool _isSelecting = false;
     private Point _selectStart = new Point(0, 0);
@@ -51,23 +50,14 @@ public partial class TerminalControl : Control, IDisposable
     private SolidColorBrush _foregroundBrush = new SolidColorBrush(Colors.White);
     private SolidColorBrush _backgroundBrush = new SolidColorBrush(Colors.Black);
 
-    // When the running app has enabled xterm mouse tracking (e.g. claude in fullscreen mode),
-    // mouse events are forwarded to it instead of being used for local selection
-    // and scrollback navigation. Holds the button currently held by the user while
-    // forwarding, so motion and release can be reported in button-event mode.
     private TerminalMouseButton? _trackedButton;
 
-    // Scrollback navigation (mouse wheel). 0 = live at the bottom; >0 = rows scrolled back into history.
     private int _scrollOffset;
     private const int ScrollWheelLines = 3;
 
-    // Sanity limits for the terminal grid. Sizes below this (especially 1 column)
-    // make ConPTY and most shells behave badly (reset/crash).
     private const int MinimumColumns = 10;
     private const int MinimumRows = 3;
 
-    // After a resize, suppress intermediate renders for a short time so ConPTY's
-    // reflow output can accumulate and we show the final frame instead of partial/blank states.
     private DateTime _suppressRenderUntil = DateTime.MinValue;
     private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(100);
 
@@ -277,7 +267,6 @@ public partial class TerminalControl : Control, IDisposable
     protected override AutomationPeer OnCreateAutomationPeer()
         => new TerminalControlAutomationPeer(this);
 
-    // ---- Property change handling ----
     /// <inheritdoc />
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
@@ -422,7 +411,6 @@ public partial class TerminalControl : Control, IDisposable
         }
     }
 
-    // ---- Lifecycle ----
     private void OnControlLoaded(object sender, RoutedEventArgs e)
     {
         if (_disposed)
@@ -558,7 +546,6 @@ public partial class TerminalControl : Control, IDisposable
             InvalidateVisual();
     }
 
-    // ---- Renderer configuration ----
     private void ReconfigureRenderer()
     {
         try
@@ -628,7 +615,6 @@ public partial class TerminalControl : Control, IDisposable
         }
     }
 
-    // ---- Focus ----
     /// <inheritdoc />
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
@@ -649,7 +635,6 @@ public partial class TerminalControl : Control, IDisposable
         InvalidateVisual();
     }
 
-    // ---- Keyboard input ----
     /// <inheritdoc />
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -796,16 +781,9 @@ public partial class TerminalControl : Control, IDisposable
         return result;
     }
 
-    // ---- Mouse forwarding (xterm mouse tracking) ----
-    // Real terminals hand wheel/click/drag to the app when it has enabled xterm mouse
-    // reporting (DECSET 1000/1002/1003). Without this, a TUI like claude (fullscreen mode)
-    // never receives the events: the wheel would scroll an empty primary scrollback and
-    // clicks would start a local selection the app cannot see.
     private bool IsMouseReporting()
         => _decoder is not null && _decoder.State.Modes.MouseTracking != MouseTrackingMode.Off;
 
-    // Shift bypasses tracking (xterm/Windows Terminal behavior): holding Shift keeps the
-    // local selection/scrollback so the user can still copy text from a TUI that owns the mouse.
     private static bool ShouldForwardToApp(bool reporting, ModifierKeys modifiers)
         => reporting && (modifiers & ModifierKeys.Shift) == 0;
 
@@ -832,7 +810,6 @@ public partial class TerminalControl : Control, IDisposable
         return mode == MouseTrackingMode.AnyEvent || (mode == MouseTrackingMode.ButtonEvent && _trackedButton is not null);
     }
 
-    // ---- Mouse selection ----
     /// <inheritdoc />
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
@@ -967,7 +944,6 @@ public partial class TerminalControl : Control, IDisposable
         }
     }
 
-    // ---- Scrollback navigation ----
     /// <inheritdoc />
     protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
     {
@@ -1113,7 +1089,6 @@ public partial class TerminalControl : Control, IDisposable
         await Task.CompletedTask;
     }
 
-    // ---- Session events ----
     private void OnSessionBufferUpdated(object? sender, EventArgs e)
     {
         if (DateTime.UtcNow < _suppressRenderUntil)
@@ -1183,7 +1158,6 @@ public partial class TerminalControl : Control, IDisposable
             return buf.GetAllText();
     }
 
-    // ---- Dispose ----
     /// <summary>
     /// Releases timers, unsubscribes from session events, and disposes the renderer.
     /// Must be called by whoever owns the control (removing it from the visual tree is not
@@ -1236,7 +1210,6 @@ public partial class TerminalControl : Control, IDisposable
     private void OnDecoderIterm2Annotation(object? sender, string arguments)
         => Iterm2Annotation?.Invoke(this, arguments);
 
-    // ---- DependencyProperty registrations ----
     /// <summary>
     /// Defines the <see cref="Session"/> dependency property.
     /// </summary>

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using VirtualTerminal.Enums;
@@ -21,8 +21,8 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
 {
     private readonly DispatcherTimer _timer;
 
-    private Rect _start;          // A: where the glide started (or current position while chaining)
-    private Rect _target;         // B: destination cell
+    private Rect _start;
+    private Rect _target;
     private DateTime _animationStartUtc;
     private bool _hasTarget;
     private bool _animating;
@@ -45,7 +45,6 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
     /// </summary>
     public double MaxGlideCells { get; set; } = -1;
 
-    // Inverse-of-background brush, rebuilt only when the reported background changes.
     private Color _brushSource;
     private SolidColorBrush? _brush;
 
@@ -152,7 +151,7 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
         _animating ? Math.Min(1.0, (DateTime.UtcNow - _animationStartUtc) / AnimationDuration) : 1.0;
 
     private static double Ease(double t) =>
-        (1 - Math.Cos(Math.PI * t)) / 2;   // cosine ease-in-out, t ∈ [0,1]
+        (1 - Math.Cos(Math.PI * t)) / 2;
 
     private static Rect Interpolate(Rect a, Rect b, double t) => new(
         a.X + (b.X - a.X) * t,

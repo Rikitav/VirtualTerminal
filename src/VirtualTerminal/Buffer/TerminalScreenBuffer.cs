@@ -120,7 +120,6 @@ public sealed class TerminalScreenBuffer : IDisposable
         _scrollback.SetCapacity(max);
     }
 
-    // ---- Row / cell access ----
     /// <summary>
     /// Returns the cells of row <paramref name="y"/> as a span.
     /// </summary>
@@ -146,7 +145,6 @@ public sealed class TerminalScreenBuffer : IDisposable
     public ref TerminalCellInfo GetCell(int y, int x)
         => ref _active[y].Cells[x];
 
-    // ---- Dirty tracking ----
     /// <summary>
     /// Gets a value indicating whether any row on the active screen is dirty.
     /// </summary>
@@ -213,7 +211,6 @@ public sealed class TerminalScreenBuffer : IDisposable
             _active[i].Dirty = true;
     }
 
-    // ---- Clearing ----
     /// <summary>
     /// Clears every cell on the active screen and marks all rows dirty.
     /// </summary>
@@ -239,7 +236,6 @@ public sealed class TerminalScreenBuffer : IDisposable
     public void ClearCells(int y, int x, int count)
         => _active[y].ClearRange(x, count);
 
-    // ---- Tab stops ----
     /// <summary>
     /// Determines whether a tab stop is set at column <paramref name="x"/>.
     /// </summary>
@@ -309,7 +305,6 @@ public sealed class TerminalScreenBuffer : IDisposable
         return 0;
     }
 
-    // ---- Scroll region ----
     /// <summary>
     /// Sets the scroll region to the specified inclusive row range.
     /// </summary>
@@ -368,7 +363,6 @@ public sealed class TerminalScreenBuffer : IDisposable
         _scrollRight = _columns - 1;
     }
 
-    // ---- Scrolling ----
     /// <summary>
     /// Scrolls the current scroll region up by <paramref name="n"/> (content moves up).
     /// </summary>
@@ -561,7 +555,6 @@ public sealed class TerminalScreenBuffer : IDisposable
     public void DeleteLines(int y, int n, int bottom)
         => ScrollUp(y, bottom, n);
 
-    // ---- Per-row character insert/delete ----
     /// <summary>
     /// Inserts <paramref name="n"/> blank cells at (<paramref name="y"/>, <paramref name="x"/>), shifting existing cells right.
     /// </summary>
@@ -573,19 +566,19 @@ public sealed class TerminalScreenBuffer : IDisposable
         if (n <= 0 || y < 0 || y >= _rows)
             return;
 
-        ref TerminalCellInfo[] cells = ref _active[y].Cells;
-        int len = cells.Length;
+        TerminalRow row = _active[y];
+        int len = row.Length;
         if (x >= len)
             return;
 
         if (n > len - x)
             n = len - x;
 
-        Span<TerminalCellInfo> span = cells.AsSpan();
+        Span<TerminalCellInfo> span = row.AsSpan();
         span.Slice(x, len - x - n).CopyTo(span.Slice(x + n));
         span.Slice(x, n).Fill(TerminalCellInfo.Blank);
 
-        _active[y].Dirty = true;
+        row.Dirty = true;
     }
 
     /// <summary>
@@ -599,19 +592,19 @@ public sealed class TerminalScreenBuffer : IDisposable
         if (n <= 0 || y < 0 || y >= _rows)
             return;
 
-        ref TerminalCellInfo[] cells = ref _active[y].Cells;
-        int len = cells.Length;
+        TerminalRow row = _active[y];
+        int len = row.Length;
         if (x >= len)
             return;
 
         if (n > len - x)
             n = len - x;
 
-        Span<TerminalCellInfo> span = cells.AsSpan();
+        Span<TerminalCellInfo> span = row.AsSpan();
         span.Slice(x + n, len - x - n).CopyTo(span.Slice(x));
         span.Slice(len - n, n).Fill(TerminalCellInfo.Blank);
 
-        _active[y].Dirty = true;
+        row.Dirty = true;
     }
 
     /// <summary>
@@ -619,7 +612,6 @@ public sealed class TerminalScreenBuffer : IDisposable
     /// </summary>
     public void EraseChars(int y, int x, int n) => _active[y].ClearRange(x, n);
 
-    // ---- Alternate screen ----
     /// <summary>
     /// Switches to the alternate screen, clearing it and resetting the scroll region.
     /// </summary>
@@ -672,7 +664,6 @@ public sealed class TerminalScreenBuffer : IDisposable
             _active[i].Clear();
     }
 
-    // ---- Resize ----
     /// <summary>
     /// Resizes the active grid to the specified dimensions, pushing dropped rows to scrollback.
     /// </summary>

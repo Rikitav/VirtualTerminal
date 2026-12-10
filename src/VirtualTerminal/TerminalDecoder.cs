@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -32,18 +32,13 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
     private readonly VtDecoder _parser;
     private readonly List<string> _hyperlinks = [];
 
-    // Trailing-newline debounce: CR/LF bytes that end a Write chunk are parked here and only
-    // applied when further bytes arrive, so the UI never renders the transient cursor position
-    // at the start of a fresh line before the bytes following the newline land.
     private bool _pendingReturn;
     private int _pendingLineFeeds;
 
-    // DEC Character Set Designation & G0/G1 states.
-    private char _g0 = 'B'; // 'B' = US-ASCII, '0' = DEC Special Graphics
+    private char _g0 = 'B';
     private char _g1 = 'B';
-    private int _activeCharset; // 0 = G0, 1 = G1
+    private int _activeCharset;
 
-    // DECRQSS buffer
     private bool _inDecrqss;
     private readonly StringBuilder _dcsPayload = new();
 
@@ -244,7 +239,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         }
     }
 
-    // ============== IVtHandler ==============
 
     /// <inheritdoc/>
     public void Print(Rune rune)
@@ -1112,7 +1106,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         FlushPendingNewline();
     }
 
-    // ============== Movement primitives ==============
 
     private void CursorLeft()
     {
@@ -1253,7 +1246,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         State.WrapPending = false;
     }
 
-    // ============== Erase / insert / delete ==============
 
     private void EraseDisplay(int mode)
     {
@@ -1349,7 +1341,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         _activeCharset = 0;
     }
 
-    // ============== Modes ==============
 
     private void SetModes(in CsiParams parameters, bool set, char marker)
     {
@@ -1518,7 +1509,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         CursorPositionSet(1, 1);
     }
 
-    // ============== Reports ==============
 
     private void DeviceStatusReport(int mode)
     {
@@ -1575,7 +1565,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         }
     }
 
-    // ============== Reset ==============
 
     private void FullReset()
     {
@@ -1611,7 +1600,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         }
     }
 
-    // ============== SGR ==============
 
     private void SetGraphicRendition(in CsiParams p)
     {
@@ -1950,7 +1938,6 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
     private static byte ClampByte(int v)
         => (byte)Math.Clamp(v, 0, 255);
 
-    // ============== SGR serialization (for DECRQSS) ==============
 
     private string EncodeSgr()
     {

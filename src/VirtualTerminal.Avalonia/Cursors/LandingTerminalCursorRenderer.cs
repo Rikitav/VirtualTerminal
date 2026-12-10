@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Media;
 using Avalonia.Threading;
 using VirtualTerminal.Enums;
@@ -22,8 +22,8 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
 {
     private readonly DispatcherTimer _timer;
 
-    private Rect _takeoff;            // source cell the cursor lifts off from
-    private Rect _target;             // destination cell (steady position once landed)
+    private Rect _takeoff;
+    private Rect _target;
     private DateTime _animationStartUtc;
     private bool _hasTarget;
     private bool _animating;
@@ -43,7 +43,7 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
     /// factor while fading out, and the landing starts at this factor while transparent and
     /// shrinks back to the normal cell size.
     /// </summary>
-    public double ExpandFactor { get; set; } = 2.5;
+    public double ExpandFactor { get; set; } = 5.0;
 
     /// <summary>
     /// Maximum cell distance (Manhattan metric) that still moves instantly. Single-cell moves —
@@ -52,7 +52,6 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
     /// </summary>
     public double MaxInstantCells { get; set; } = 1;
 
-    // Inverse-of-background brush for the steady cursor, rebuilt only when the reported background changes.
     private Color _brushSource;
     private SolidColorBrush? _brush;
 
@@ -159,7 +158,7 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
         _animating ? Math.Min(1.0, (DateTime.UtcNow - _animationStartUtc) / AnimationDuration) : 1.0;
 
     private static double Ease(double t) =>
-        (1 - Math.Cos(Math.PI * t)) / 2;   // cosine ease-in-out, t ∈ [0,1]
+        (1 - Math.Cos(Math.PI * t)) / 2;
 
     private static byte Alpha(double opacity) =>
         (byte)(255 * Math.Clamp(opacity, 0, 1));

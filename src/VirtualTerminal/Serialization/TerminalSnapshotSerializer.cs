@@ -14,7 +14,8 @@ namespace VirtualTerminal.Serialization;
 /// </summary>
 public static class TerminalSnapshotSerializer
 {
-    private const uint Magic = 0x53535456; // "VTSS"
+    private const uint Magic = 0x53535456;
+
     private const byte Version = 1;
 
     #region Binary Serialization
@@ -101,7 +102,7 @@ public static class TerminalSnapshotSerializer
     /// <summary>
     /// Deserializes terminal buffer and state from a byte span in binary format.
     /// </summary>
-    public static (TerminalScreenBuffer Buffer, TerminalState State) DeserializeBinary(ReadOnlySpan<byte> data)
+    public static TerminalSnapshot DeserializeBinary(ReadOnlySpan<byte> data)
     {
         using MemoryStream ms = new(data.ToArray());
         return DeserializeBinary(ms);
@@ -110,7 +111,7 @@ public static class TerminalSnapshotSerializer
     /// <summary>
     /// Deserializes terminal buffer and state from a stream in binary format.
     /// </summary>
-    public static (TerminalScreenBuffer Buffer, TerminalState State) DeserializeBinary(Stream stream)
+    public static TerminalSnapshot DeserializeBinary(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
         using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
@@ -178,7 +179,7 @@ public static class TerminalSnapshotSerializer
         }
 
         TerminalState state = ReadState(reader);
-        return (buffer, state);
+        return new TerminalSnapshot(buffer, state);
     }
 
     /// <summary>
@@ -208,7 +209,7 @@ public static class TerminalSnapshotSerializer
     /// <summary>
     /// Deserializes terminal buffer and state from a JSON string.
     /// </summary>
-    public static (TerminalScreenBuffer Buffer, TerminalState State) DeserializeJson(string json)
+    public static TerminalSnapshot DeserializeJson(string json)
     {
         TerminalSnapshotModel? model = JsonSerializer.Deserialize(
             json,
@@ -275,7 +276,7 @@ public static class TerminalSnapshotSerializer
         }
     }
 
-    private static (TerminalScreenBuffer Buffer, TerminalState State) FromModel(TerminalSnapshotModel model)
+    private static TerminalSnapshot FromModel(TerminalSnapshotModel model)
     {
         TerminalScreenBuffer buffer = new(model.Columns, model.Rows, model.ScrollbackMax);
         buffer.SetScrollRegion(model.ScrollTop, model.ScrollBottom);
@@ -312,7 +313,7 @@ public static class TerminalSnapshotSerializer
         }
 
         TerminalState state = FromStateModel(model.State);
-        return (buffer, state);
+        return new TerminalSnapshot(buffer, state);
     }
 
     private static RowSnapshotModel ToRowModel(TerminalRow row)
@@ -452,7 +453,7 @@ public static class TerminalSnapshotSerializer
                 TerminalRow dstRow = targetBuffer.GetPrimaryRow(y);
                 dstRow.Wrapped = srcRow.Wrapped;
                 dstRow.Dirty = true;
-                srcRow.Cells.AsSpan(0, Math.Min(srcRow.Length, dstRow.Length)).CopyTo(dstRow.Cells);
+                CopyRow(srcRow, dstRow);
             }
 
             // Copy alternate grid
@@ -465,7 +466,7 @@ public static class TerminalSnapshotSerializer
                     TerminalRow dstRow = targetBuffer.GetRowObject(y);
                     dstRow.Wrapped = srcRow.Wrapped;
                     dstRow.Dirty = true;
-                    srcRow.Cells.AsSpan(0, Math.Min(srcRow.Length, dstRow.Length)).CopyTo(dstRow.Cells);
+                    CopyRow(srcRow, dstRow);
                 }
             }
             else
@@ -478,7 +479,7 @@ public static class TerminalSnapshotSerializer
             foreach (TerminalRow row in sourceBuffer.GetScrollback())
             {
                 TerminalRow copy = new(row.Length) { Wrapped = row.Wrapped };
-                row.Cells.CopyTo(copy.Cells, 0);
+                row.AsSpan().CopyTo(copy.AsSpan());
                 targetBuffer.PushScrollback(copy);
             }
 
@@ -501,6 +502,12 @@ public static class TerminalSnapshotSerializer
     #endregion
 
     #region Binary Helpers
+
+    private static void CopyRow(TerminalRow source, TerminalRow target)
+    {
+        int count = Math.Min(source.Length, target.Length);
+        source.Cells.AsSpan(0, count).CopyTo(target.Cells.AsSpan(0, count));
+    }
 
     private static void WriteCell(BinaryWriter writer, in TerminalCellInfo cell)
     {
@@ -611,6 +618,12 @@ public static class TerminalSnapshotSerializer
 
     #endregion
 }
+
+/// <summary>
+/// A deserialized terminal snapshot: the screen buffer that was rebuilt and the decoder state
+/// that goes with it.
+/// </summary>
+public readonly record struct TerminalSnapshot(TerminalScreenBuffer Buffer, TerminalState State);
 
 [JsonSerializable(typeof(TerminalSnapshotModel))]
 [JsonSerializable(typeof(RowSnapshotModel))]

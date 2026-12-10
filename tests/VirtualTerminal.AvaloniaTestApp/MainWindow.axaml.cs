@@ -45,12 +45,12 @@ public partial class MainWindow : Window
         PART_Multiplexer.Root = shell;
 
         // 2. Split vertically with TUI Menu terminal
-        TerminalControl tui = CreateDemoTerminal(new SimpleTuiDemoSession());
-        PART_Multiplexer.Split(shell, tui, Orientation.Vertical, 0.5, animate: false);
+        //TerminalControl tui = CreateDemoTerminal(new SimpleTuiDemoSession());
+        //PART_Multiplexer.Split(shell, tui, Orientation.Vertical, 0.5, animate: false);
 
         // 3. Split the right pane horizontally with a generic non-terminal Avalonia control
-        Control genericControl = CreateGenericAvaloniaControl("Editor & Inspector Pane");
-        PART_Multiplexer.Split(tui, genericControl, Orientation.Horizontal, 0.5, animate: false);
+        //Control genericControl = CreateGenericAvaloniaControl("Editor & Inspector Pane");
+        //PART_Multiplexer.Split(tui, genericControl, Orientation.Horizontal, 0.5, animate: false);
 
         UpdateStatus();
 
@@ -111,13 +111,13 @@ public partial class MainWindow : Window
         {
             try
             {
-                terminal.Session = new CommandLineSession("powershell.exe");
+                terminal.Session = new CommandLineSession("cmd.exe");
             }
             catch
             {
                 try
                 {
-                    terminal.Session = new CommandLineSession("cmd.exe");
+                    terminal.Session = new CommandLineSession("powershell.exe");
                 }
                 catch
                 {

@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Collections.Concurrent;
 using System.Text;
 
@@ -17,8 +17,8 @@ public class CanonicalTerminalSession : TerminalSession
     private readonly List<string> _history = [];
 
     private TaskCompletionSource<string>? _readLineTcs;
-    private string _savedCurrent = string.Empty;    // in-progress line preserved while browsing history
-    private int _historyCursor;                     // == _history.Count means "the new line being typed"
+    private string _savedCurrent = string.Empty;
+    private int _historyCursor;
     private int _cursor;
 
     /// <summary>
@@ -108,7 +108,6 @@ public class CanonicalTerminalSession : TerminalSession
         }
     }
 
-    // ---- Input parsing ----
 
     /// <summary>
     /// Processes input bytes as xterm key sequences or raw characters.
@@ -453,7 +452,6 @@ public class CanonicalTerminalSession : TerminalSession
         }
     }
 
-    // ---- Line editing primitives ----
     private static bool IsCsiFinal(char c)
         => c >= 0x40 && c <= 0x7E;
 

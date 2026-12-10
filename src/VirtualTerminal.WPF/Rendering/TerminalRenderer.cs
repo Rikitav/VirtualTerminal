@@ -360,7 +360,7 @@ public sealed class TerminalRenderer : IDisposable
         }
     }
 
-    private (Color Fg, Color Bg) ResolveColors(CellRenderStyle style, bool selected)
+    private ResolvedColors ResolveColors(CellRenderStyle style, bool selected)
     {
         Color fg = style.ForegroundIsDefault ? _options.DefaultForeground : style.Foreground;
         Color bg = style.BackgroundIsDefault ? _options.DefaultBackground : style.Background;
@@ -374,7 +374,7 @@ public sealed class TerminalRenderer : IDisposable
         if (selected && style.ForegroundIsDefault && style.BackgroundIsDefault && !style.Inverse)
             (fg, bg) = (_options.DefaultBackground, _options.DefaultForeground);
 
-        return (fg, bg);
+        return new ResolvedColors(fg, bg);
     }
 
     private Brush Brush(Color color)
@@ -388,4 +388,6 @@ public sealed class TerminalRenderer : IDisposable
 
         return brush;
     }
+
+    private readonly record struct ResolvedColors(Color Foreground, Color Background);
 }
