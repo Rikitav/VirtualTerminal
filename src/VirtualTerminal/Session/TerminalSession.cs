@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Runtime.ConstrainedExecution;
 using System.Text;
 using VirtualTerminal.Buffer;
 using VirtualTerminal.Interfaces;
@@ -11,7 +12,7 @@ namespace VirtualTerminal.Session;
 /// Base implementation of <see cref="ITerminalSession"/> that owns a <see cref="TerminalScreenBuffer"/>
 /// and exposes helper notifications for UI updates and disconnect events.
 /// </summary>
-public abstract class TerminalSession : ITerminalSession
+public abstract class TerminalSession : CriticalFinalizerObject, ITerminalSession
 {
     private readonly TerminalDecoder _decoder;
     private readonly TerminalScreenBuffer _buffer;
@@ -127,6 +128,11 @@ public abstract class TerminalSession : ITerminalSession
             _transport = transport;
             StartTransportPump();
         }
+    }
+
+    ~TerminalSession()
+    {
+        Dispose(false);
     }
 
     /// <summary>

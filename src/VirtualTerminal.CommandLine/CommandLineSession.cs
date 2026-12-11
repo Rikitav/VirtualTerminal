@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ConstrainedExecution;
 using VirtualTerminal.Extensions;
 using VirtualTerminal.Interop;
 using VirtualTerminal.Session;
