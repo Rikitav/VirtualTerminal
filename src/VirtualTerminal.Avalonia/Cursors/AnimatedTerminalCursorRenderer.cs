@@ -9,7 +9,7 @@ namespace VirtualTerminal.Cursors;
 /// <summary>
 /// Cursor visual that glides from its previous cell to the new one. Near moves (typing, arrow
 /// keys) animate: the cursor shape is drawn at both the previous cell (A) and the target cell (B),
-/// connected by a transition quadrilateral, and A interpolates toward B with a cosine ease-in-out
+/// joined by the convex hull of both cells, and A interpolates toward B with a cosine ease-in-out
 /// over <see cref="AnimationDuration"/>. Far jumps (newline, prompt redraws, absolute cursor
 /// positioning) teleport, so the cursor never sweeps through transient positions. The cursor is
 /// drawn in the color inverse of <see cref="TerminalCursorRenderer.BackgroundColor"/>
@@ -109,7 +109,7 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
         _animating = true;
         _timer.Start();
 
-        // Draw A, B and the quadrilateral immediately rather than waiting for the next tick.
+        // Draw A, B and the swept region immediately rather than waiting for the next tick.
         TerminalControl?.InvalidateVisual();
     }
 
@@ -126,7 +126,7 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
             Rect current = Interpolate(_start, _target, Ease(Progress()));
             Rect a = GetShapeRect(current, Shape);
             Rect b = GetShapeRect(_target, Shape);
-            DrawQuadrilateral(context, a, b, brush);
+            DrawSweptRegion(context, a, b, brush);
             DrawShape(context, a, brush);
             DrawShape(context, b, brush);
         }
@@ -146,6 +146,7 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
 
         TerminalControl?.InvalidateVisual();
     }
+
 
     private double Progress() =>
         _animating ? Math.Min(1.0, (DateTime.UtcNow - _animationStartUtc) / AnimationDuration) : 1.0;
@@ -197,27 +198,79 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
     /// <summary>
     /// Fills the quadrilateral swept between the A and B cursor rectangles.
     /// </summary>
-    private static void DrawQuadrilateral(DrawingContext context, Rect a, Rect b, IBrush brush)
+    private static void DrawSweptRegion(DrawingContext context, Rect from, Rect to, IBrush brush)
     {
+        // Fill the convex hull of both cells' corners. Coupling only the facing edges leaves gaps for
+        // diagonal and vertical moves, so all eight corners go in and the hull covers the whole path.
+        Span<Point> points = stackalloc Point[8];
+        AddCorners(points[..4], from);
+        AddCorners(points[4..], to);
+        SortByXThenY(points);
+
+        Span<Point> hull = stackalloc Point[16];
+        int count = BuildConvexHull(points, hull);
+        if (count < 3)
+            return;
+
         StreamGeometry geometry = new StreamGeometry();
         using (StreamGeometryContext ctx = geometry.Open())
         {
-            if (b.X >= a.X)
-            {
-                ctx.BeginFigure(new Point(a.X, a.Y));
-                ctx.LineTo(new Point(b.Right, b.Y));
-                ctx.LineTo(new Point(b.Right, b.Bottom));
-                ctx.LineTo(new Point(a.X, a.Bottom));
-            }
-            else
-            {
-                ctx.BeginFigure(new Point(b.X, b.Y));
-                ctx.LineTo(new Point(a.Right, a.Y));
-                ctx.LineTo(new Point(a.Right, a.Bottom));
-                ctx.LineTo(new Point(b.X, b.Bottom));
-            }
+            ctx.BeginFigure(hull[0], true);
+            for (int i = 1; i < count; i++)
+                ctx.LineTo(hull[i]);
+            ctx.EndFigure(true);
         }
 
         context.DrawGeometry(brush, null, geometry);
     }
+
+    private static void AddCorners(Span<Point> target, Rect rect)
+    {
+        target[0] = new Point(rect.X, rect.Y);
+        target[1] = new Point(rect.Right, rect.Y);
+        target[2] = new Point(rect.Right, rect.Bottom);
+        target[3] = new Point(rect.X, rect.Bottom);
+    }
+
+    private static void SortByXThenY(Span<Point> points)
+    {
+        for (int i = 1; i < points.Length; i++)
+        {
+            Point key = points[i];
+            int j = i - 1;
+            while (j >= 0 && (points[j].X > key.X || (points[j].X == key.X && points[j].Y > key.Y)))
+            {
+                points[j + 1] = points[j];
+                j--;
+            }
+
+            points[j + 1] = key;
+        }
+    }
+
+    private static int BuildConvexHull(ReadOnlySpan<Point> points, Span<Point> hull)
+    {
+        int k = 0;
+        for (int i = 0; i < points.Length; i++)
+        {
+            while (k >= 2 && Cross(hull[k - 2], hull[k - 1], points[i]) <= 0)
+                k--;
+
+            hull[k++] = points[i];
+        }
+
+        int lower = k + 1;
+        for (int i = points.Length - 2; i >= 0; i--)
+        {
+            while (k >= lower && Cross(hull[k - 2], hull[k - 1], points[i]) <= 0)
+                k--;
+
+            hull[k++] = points[i];
+        }
+
+        return k - 1;
+    }
+
+    private static double Cross(Point origin, Point a, Point b)
+        => (a.X - origin.X) * (b.Y - origin.Y) - (a.Y - origin.Y) * (b.X - origin.X);
 }

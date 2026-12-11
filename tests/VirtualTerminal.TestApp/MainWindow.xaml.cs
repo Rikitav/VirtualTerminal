@@ -33,12 +33,12 @@ public partial class MainWindow : Window
         PART_Multiplexer.Root = shell;
 
         // 2. Split vertically with TUI Menu terminal
-        TerminalControl tui = CreateDemoTerminal(new SimpleTuiDemoSession());
-        PART_Multiplexer.Split(shell, tui, Orientation.Vertical, 0.5, animate: false);
+        //TerminalControl tui = CreateDemoTerminal(new SimpleTuiDemoSession());
+        //PART_Multiplexer.Split(shell, tui, Orientation.Vertical, 0.5, animate: false);
 
         // 3. Split the right pane horizontally with a generic non-terminal WPF control
-        UIElement genericControl = CreateGenericWpfControl("Editor & Inspector Pane");
-        PART_Multiplexer.Split(tui, genericControl, Orientation.Horizontal, 0.5, animate: false);
+        //UIElement genericControl = CreateGenericWpfControl("Editor & Inspector Pane");
+        //PART_Multiplexer.Split(tui, genericControl, Orientation.Horizontal, 0.5, animate: false);
 
         UpdateStatus();
 
@@ -88,7 +88,7 @@ public partial class MainWindow : Window
             AllowDirectInput = true,
             Background = Brushes.Black,
             FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-            CursorRenderer = new LandingTerminalCursorRenderer(),
+            CursorRenderer = new AnimatedTerminalCursorRenderer(),
         };
 
         if (session != null)
@@ -99,13 +99,13 @@ public partial class MainWindow : Window
         {
             try
             {
-                terminal.Session = new CommandLineSession("powershell.exe");
+                terminal.Session = new CommandLineSession("cmd.exe");
             }
             catch
             {
                 try
                 {
-                    terminal.Session = new CommandLineSession("cmd.exe");
+                    terminal.Session = new CommandLineSession("powershell.exe");
                 }
                 catch
                 {

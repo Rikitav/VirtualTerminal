@@ -33,8 +33,8 @@ public partial class TerminalControl : Control, IDisposable
     private TerminalCursorRenderer _cursorRenderer = new DefaultTerminalCursorRenderer();
 
     private readonly object _invalidateLock = new object();
-    private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _resizeTimer;
+    private readonly DispatcherTimer _deferredRenderTimer;
 
     private TerminalDecoder? _decoder;
     private int _lastCursorX = -1;
@@ -59,7 +59,8 @@ public partial class TerminalControl : Control, IDisposable
     private const int MinimumRows = 3;
 
     private DateTime _suppressRenderUntil = DateTime.MinValue;
-    private static readonly TimeSpan ResizeRenderSuppression = TimeSpan.FromMilliseconds(100);
+    private TimeSpan _resizeRenderSuppression = TimeSpan.Zero;
+    private TimeSpan _resizeSettleDelay = TimeSpan.Zero;
 
     /// <summary>
     /// Raised when the connected program changes the title (OSC 0/1/2).
@@ -203,6 +204,40 @@ public partial class TerminalControl : Control, IDisposable
     }
 
     /// <summary>
+    /// Gets or sets how long the control waits after the last size change before resizing the
+    /// session. The session repaints its whole viewport for every resize it is given, so a value
+    /// below the gap between two size events of a drag (roughly 8-16 ms of pointer movement, and
+    /// unbounded whenever the pointer pauses) lets resizes land mid-drag: the content strobes and
+    /// the cursor appears to jump to its home cell. <see cref="TimeSpan.Zero"/> applies the resize
+    /// synchronously in <see cref="OnRenderSizeChanged"/>, which is a live resize.
+    /// </summary>
+    public TimeSpan ResizeSettleDelay
+    {
+        get => _resizeSettleDelay;
+        set
+        {
+            _resizeSettleDelay = value;
+            _resizeTimer.Interval = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets how long the control keeps the settled frame on screen while the session emits
+    /// the reflow for a new size, so a repaint arriving in several chunks is shown finished instead
+    /// of half drawn. It has to cover roughly how long the session takes to repaint its viewport
+    /// (tens of milliseconds); <see cref="TimeSpan.Zero"/> paints every chunk as it arrives.
+    /// </summary>
+    public TimeSpan ResizeRenderSuppression
+    {
+        get => _resizeRenderSuppression;
+        set
+        {
+            _resizeRenderSuppression = value;
+            _deferredRenderTimer.Interval = value;
+        }
+    }
+
+    /// <summary>
     /// Gets the rendered output as text (reserved for higher-level usages).
     /// </summary>
     public string OutputText
@@ -233,8 +268,8 @@ public partial class TerminalControl : Control, IDisposable
     /// </summary>
     public TerminalControl()
     {
-        _renderTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Background, DispatcherRenderHandler, Dispatcher);
-        _resizeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (s, e) => { _resizeTimer!.Stop(); ResizeSessionToBounds(); }, Dispatcher);
+        _resizeTimer = new DispatcherTimer(_resizeSettleDelay, DispatcherPriority.Input, (s, e) => { _resizeTimer!.Stop(); ResizeSessionToBounds(); }, Dispatcher);
+        _deferredRenderTimer = new DispatcherTimer(_resizeRenderSuppression, DispatcherPriority.Input, OnDeferredRenderTimerTick, Dispatcher);
 
         Focusable = true;
         Loaded += OnControlLoaded;
@@ -259,8 +294,6 @@ public partial class TerminalControl : Control, IDisposable
         CommandBindings.Add(new CommandBinding(ScrollToBottomCommand,
             (s, e) => { ScrollToBottom(); e.Handled = true; },
             (s, e) => { e.CanExecute = _decoder is not null; e.Handled = true; }));
-
-        _renderTimer.Start();
     }
 
     /// <inheritdoc />
@@ -282,6 +315,7 @@ public partial class TerminalControl : Control, IDisposable
                 {
                     if (oldSession.Decoder is TerminalDecoder oldDec)
                     {
+                        oldDec.Buffer.DirtyRowsChanged -= OnBufferDirtyRowsChanged;
                         oldDec.TitleChanged -= OnDecoderTitleChanged;
                         oldDec.Bell -= OnDecoderBell;
                         oldDec.NotificationReceived -= OnDecoderNotification;
@@ -299,6 +333,7 @@ public partial class TerminalControl : Control, IDisposable
             if (_decoder is { } dec)
             {
                 dec.Options = _options;
+                dec.Buffer.DirtyRowsChanged += OnBufferDirtyRowsChanged;
                 dec.TitleChanged += OnDecoderTitleChanged;
                 dec.Bell += OnDecoderBell;
                 dec.NotificationReceived += OnDecoderNotification;
@@ -373,7 +408,8 @@ public partial class TerminalControl : Control, IDisposable
         _options.ScrollbackMaxLines = ScrollbackLines;
         _options.LineHeight = LineHeight;
         _options.DefaultForeground = ScreenForeground.ToTerminalColor();
-        _options.DefaultBackground = ScreenBackground.ToTerminalColor();
+        _options.DefaultBackground = ScreenBackground.ToTerminalColor();
+
         if (_decoder?.Buffer is { } buf)
         {
             buf.SetScrollbackMax(_options.ScrollbackMaxLines);
@@ -416,14 +452,13 @@ public partial class TerminalControl : Control, IDisposable
         if (_disposed)
             return;
 
-        _renderTimer.Start();
         _cursorRenderer.Attach(this);
     }
 
     private void OnControlUnloaded(object sender, RoutedEventArgs e)
     {
-        _renderTimer.Stop();
         _resizeTimer.Stop();
+        _deferredRenderTimer.Stop();
         _cursorRenderer.Detach();
     }
 
@@ -448,6 +483,7 @@ public partial class TerminalControl : Control, IDisposable
         double padRight = Padding.Right;
         double padBottom = Padding.Bottom;
 
+        context.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         context.PushTransform(new TranslateTransform(padLeft, padTop));
 
         Rect contentRect = new(0, 0, Math.Max(0, RenderSize.Width - padLeft - padRight), Math.Max(0, RenderSize.Height - padTop - padBottom));
@@ -458,6 +494,7 @@ public partial class TerminalControl : Control, IDisposable
             RenderFullBuffer(context);
         }
 
+        context.Pop();
         context.Pop();
     }
 
@@ -473,14 +510,9 @@ public partial class TerminalControl : Control, IDisposable
         Size cell = _renderer.CellSize;
         float pixelsPerDip = (float)VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
+        double rowHeight = cell.Height;
         for (int y = 0; y < rows; y++)
-        {
-            drawingContext.PushTransform(new TranslateTransform(0, y * cell.Height));
-            Span<TerminalCellInfo> cells = GetRowCells(buf, scrollback, y);
-
-            _renderer.RenderRow(drawingContext, cells, _selection, y, pixelsPerDip);
-            drawingContext.Pop();
-        }
+            _renderer.RenderRow(drawingContext, GetRowCells(buf, scrollback, y), _selection, y, pixelsPerDip, y * rowHeight);
 
         RenderCursorVisual(drawingContext);
         for (int i = 0; i < buf.Rows; i++)
@@ -528,31 +560,14 @@ public partial class TerminalControl : Control, IDisposable
         _cursorRenderer.Render(drawingContext);
     }
 
-    private void DispatcherRenderHandler(object? sender, EventArgs e)
-    {
-        if (DateTime.UtcNow < _suppressRenderUntil)
-            return;
-
-        TerminalDecoder? dec = _decoder;
-        if (dec is null)
-            return;
-
-        TerminalScreenBuffer buf = dec.Buffer;
-        bool dirty;
-        lock (buf.SyncRoot)
-            dirty = buf.HasDirtyRows;
-
-        if (dirty || _selection is not null || _scrollOffset > 0)
-            InvalidateVisual();
-    }
-
     private void ReconfigureRenderer()
     {
         try
         {
             SyncOptionsToDecoder();
             _renderer.Configure(FontFamily.Source, FontSize, _options);
-            _rendererConfigured = true;
+            _rendererConfigured = true;
+
             ResizeSessionToBounds();
             InvalidateVisual();
         }
@@ -567,8 +582,22 @@ public partial class TerminalControl : Control, IDisposable
     {
         base.OnRenderSizeChanged(sizeInfo);
 
-        // Debounce rapid resize events. ConPTY reflow is expensive and produces garbage
-        // if we call it for every intermediate pixel change.
+        // A zero settle delay means "no settling": apply the size right here. Routing it through
+        // the timer would still cost a dispatcher turn, so zero would not mean instant.
+        if (_resizeSettleDelay <= TimeSpan.Zero)
+        {
+            _resizeTimer.Stop();
+            ResizeSessionToBounds();
+            return;
+        }
+
+        // Otherwise restart the settle timer instead of resizing per step. The session answers a
+        // resize by repainting its whole visible area (erase, redraw, and the cursor back to home
+        // first), so driving it once per cell the drag passes through strobes the content and makes
+        // the cursor jump between its real cell and the home cell. The timer runs at Input rather
+        // than Background: Background is only processed once non-idle work has completed, so during
+        // a drag - where input, layout and rendering never go quiet - it is starved and the interval
+        // becomes meaningless.
         _resizeTimer.Stop();
         _resizeTimer.Start();
     }
@@ -593,7 +622,8 @@ public partial class TerminalControl : Control, IDisposable
         double availW = Math.Max(0, renderSize.Width - Padding.Left - Padding.Right);
         double availH = Math.Max(0, renderSize.Height - Padding.Top - Padding.Bottom);
         ushort cols = (ushort)Math.Max(MinimumColumns, Math.Floor(availW / cell.Width));
-        ushort rows = (ushort)Math.Max(MinimumRows, Math.Floor(availH / cell.Height));
+        ushort rows = (ushort)Math.Max(MinimumRows, Math.Floor(availH / cell.Height));
+
         if (_decoder.Buffer.Columns != cols || _decoder.Buffer.Rows != rows)
         {
 
@@ -608,10 +638,19 @@ public partial class TerminalControl : Control, IDisposable
                 _scrollOffset = Math.Clamp(_scrollOffset + lost, 0, _decoder.Buffer.ScrollbackCount);
             }
 
-            _suppressRenderUntil = DateTime.UtcNow + ResizeRenderSuppression;
+            // Suppress the intermediate frames the session emits while it settles into the new
+            // size, so the control paints the finished reflow instead of a half-drawn one. The
+            // window is not extended while it is already running, or a burst of resizes would keep
+            // rendering switched off for its whole duration; the deferred repaint owes one frame at
+            // the end of it.
+            if (_suppressRenderUntil <= DateTime.UtcNow)
+            {
+                _suppressRenderUntil = DateTime.UtcNow + _resizeRenderSuppression;
+                _deferredRenderTimer.Stop();
+                _deferredRenderTimer.Start();
+            }
 
-            if (DateTime.UtcNow >= _suppressRenderUntil)
-                InvalidateVisual();
+            InvalidateVisual();
         }
     }
 
@@ -1089,7 +1128,21 @@ public partial class TerminalControl : Control, IDisposable
         await Task.CompletedTask;
     }
 
-    private void OnSessionBufferUpdated(object? sender, EventArgs e)
+    private void OnBufferDirtyRowsChanged(object? sender, EventArgs e) => RequestRender();
+
+    private void OnDeferredRenderTimerTick(object? sender, EventArgs e)
+    {
+        _deferredRenderTimer.Stop();
+
+        // The suppression window is over: paint whatever the session settled on, including the
+        // frames it emitted while the window was open.
+        _suppressRenderUntil = DateTime.MinValue;
+        RequestRender();
+    }
+
+    private void OnSessionBufferUpdated(object? sender, EventArgs e) => RequestRender();
+
+    private void RequestRender()
     {
         if (DateTime.UtcNow < _suppressRenderUntil)
             return;
@@ -1171,8 +1224,8 @@ public partial class TerminalControl : Control, IDisposable
         _disposed = true;
         _rendererConfigured = false;
 
-        _renderTimer.Stop();
         _resizeTimer.Stop();
+        _deferredRenderTimer.Stop();
         _cursorRenderer.Detach();
 
         if (Session is { } session)
@@ -1180,6 +1233,7 @@ public partial class TerminalControl : Control, IDisposable
             session.BufferUpdated -= OnSessionBufferUpdated;
             if (session.Decoder is TerminalDecoder dec)
             {
+                dec.Buffer.DirtyRowsChanged -= OnBufferDirtyRowsChanged;
                 dec.TitleChanged -= OnDecoderTitleChanged;
                 dec.Bell -= OnDecoderBell;
                 dec.NotificationReceived -= OnDecoderNotification;
@@ -1273,3 +1327,4 @@ public partial class TerminalControl : Control, IDisposable
         nameof(AutoScrolling), typeof(bool), typeof(TerminalControl),
         new PropertyMetadata(defaultValue: true));
 }
+

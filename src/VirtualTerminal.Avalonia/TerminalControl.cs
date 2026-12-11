@@ -34,8 +34,8 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     private const int MinimumRows = 3;
     private const int ScrollWheelLines = 3;
 
-    private TimeSpan _resizeRenderSuppression = TimeSpan.FromMilliseconds(100);
-    private TimeSpan _resizeSettleDelay = TimeSpan.FromMilliseconds(80);
+    private TimeSpan _resizeRenderSuppression = TimeSpan.Zero;
+    private TimeSpan _resizeSettleDelay = TimeSpan.Zero;
 
     private readonly TerminalRenderer _renderer = new TerminalRenderer();
     private readonly TerminalOptions _options = new TerminalOptions();
