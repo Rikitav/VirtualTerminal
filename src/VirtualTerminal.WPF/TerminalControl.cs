@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -1369,5 +1369,6 @@ public partial class TerminalControl : Control, IDisposable
     public static readonly DependencyProperty AutoScrollingProperty = DependencyProperty.Register(
         nameof(AutoScrolling), typeof(bool), typeof(TerminalControl),
         new PropertyMetadata(defaultValue: true));
+
 }
 
