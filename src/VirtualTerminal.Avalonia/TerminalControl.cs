@@ -745,12 +745,38 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         TerminalKey terminalKey = ToTerminalKey(e.Key);
         TerminalModifier terminalMods = ToTerminalModifier(mods);
 
-        string? seq = KeyboardEncoder.Encode(terminalKey, terminalMods, in _decoder.State.Modes);
+        // Ctrl+<key> never arrives through the text input path (Avalonia suppresses TextInput while Ctrl
+        // is held), so the base character is resolved here and handed to the encoder, which turns it into
+        // the C0 control code (Ctrl+C -> 0x03). Alt is excluded so AltGr (Ctrl+Alt) keeps producing text.
+        char? text = terminalKey == TerminalKey.None ? GetControlChar(e, mods) : null;
+
+        string? seq = KeyboardEncoder.Encode(terminalKey, terminalMods, in _decoder.State.Modes,
+            TerminalKeyEventType.Press, text);
         if (seq is not null)
         {
             CurrentSession?.Append(seq);
             e.Handled = true;
         }
+    }
+
+    private static char? GetControlChar(KeyEventArgs e, KeyModifiers mods)
+    {
+        if ((mods & KeyModifiers.Control) == 0 || (mods & KeyModifiers.Alt) != 0)
+            return null;
+
+        PhysicalKey physical = e.PhysicalKey;
+        if (physical is >= PhysicalKey.A and <= PhysicalKey.Z)
+            return (char)('a' + (physical - PhysicalKey.A));
+
+        return physical switch
+        {
+            PhysicalKey.BracketLeft => '[',
+            PhysicalKey.Backslash => '\\',
+            PhysicalKey.BracketRight => ']',
+            PhysicalKey.Slash => '/',
+            PhysicalKey.Space => ' ',
+            _ => null,
+        };
     }
 
     private static TerminalKey ToTerminalKey(Key key) => key switch

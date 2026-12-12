@@ -139,10 +139,36 @@ public static class KeyboardEncoder
                 return TildeKey(24, mod, eventType, reportEvents);
 
             default:
-                if (text.HasValue && eventType != TerminalKeyEventType.Release)
-                    return null;
+                if (text.HasValue && eventType != TerminalKeyEventType.Release
+                    && (modifiers & TerminalModifier.Control) != 0)
+                    return EncodeControlChar(text.Value);
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Encodes a printable key combined with the Control modifier as its C0 control code, following the
+    /// xterm convention: <c>Ctrl+A</c>–<c>Ctrl+Z</c> become 0x01–0x1A (<c>Ctrl+C</c> is 0x03), and the
+    /// aliases <c>@ [ \ ] ^ _ ?</c> and Space become NUL, ESC, FS, GS, RS, US and DEL. Returns
+    /// <c>null</c> when the key has no control meaning.
+    /// </summary>
+    public static string? EncodeControlChar(char key)
+    {
+        char lower = char.ToLowerInvariant(key);
+        if (lower is >= 'a' and <= 'z')
+            return ((char)(lower - 'a' + 1)).ToString();
+
+        return lower switch
+        {
+            '@' or ' ' => "\0",
+            '[' => "\x1b",
+            '\\' => "\x1c",
+            ']' => "\x1d",
+            '^' => "\x1e",
+            '_' => "\x1f",
+            '?' => "\x7f",
+            _ => null,
+        };
     }
 
     /// <summary>

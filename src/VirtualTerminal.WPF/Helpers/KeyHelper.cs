@@ -90,8 +90,10 @@ public static partial class KeyHelper
     /// before calling ToUnicode. It is used to compose the meta sequence (ESC + base character)
     /// for Left Alt + character: the xterm convention dictates sending ESC followed by the character
     /// produced without Alt (respecting Shift/Caps Lock), rather than the one produced with Alt pressed.
+    /// <paramref name="ignoreControl"/> neutralizes the Control key state the same way, so a Ctrl+key
+    /// combination yields the plain character (Ctrl+C yields 'c' rather than the 0x03 control code).
     /// </summary>
-    public static string? GetCharFromKey(Key key, bool ignoreAlt)
+    public static string? GetCharFromKey(Key key, bool ignoreAlt, bool ignoreControl = false)
     {
         int virtualKey = KeyInterop.VirtualKeyFromKey(key);
         if (virtualKey == 0)
@@ -108,6 +110,16 @@ public static partial class KeyHelper
             const byte VK_LMENU = 0xA4;   // Alt izquierdo
             keyboardState[VK_MENU] = 0;
             keyboardState[VK_LMENU] = 0;
+        }
+
+        if (ignoreControl)
+        {
+            const byte VK_CONTROL = 0x11;
+            const byte VK_LCONTROL = 0xA2;
+            const byte VK_RCONTROL = 0xA3;
+            keyboardState[VK_CONTROL] = 0;
+            keyboardState[VK_LCONTROL] = 0;
+            keyboardState[VK_RCONTROL] = 0;
         }
 
         uint scanCode = NativeMethods.MapVirtualKey((uint)virtualKey, 0);

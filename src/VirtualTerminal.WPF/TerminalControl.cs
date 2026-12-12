@@ -720,7 +720,13 @@ public partial class TerminalControl : Control, IDisposable
         TerminalKey terminalKey = ToTerminalKey(key);
         TerminalModifier terminalMods = ToTerminalModifier(mods);
 
-        string? keySequence = KeyboardEncoder.Encode(terminalKey, terminalMods, in _decoder.State.Modes);
+        // Ctrl+<key> never arrives through the text input path (WPF suppresses TextInput while Ctrl is
+        // held), so the base character is resolved here and handed to the encoder, which turns it into
+        // the C0 control code (Ctrl+C -> 0x03). Alt is excluded so AltGr (Ctrl+Alt) keeps producing text.
+        char? text = terminalKey == TerminalKey.None ? GetControlChar(key, mods) : null;
+
+        string? keySequence = KeyboardEncoder.Encode(terminalKey, terminalMods, in _decoder.State.Modes,
+            TerminalKeyEventType.Press, text);
         if (keySequence is not null)
         {
             Session?.Append(keySequence);
@@ -769,6 +775,15 @@ public partial class TerminalControl : Control, IDisposable
 
         Session?.Append(e.Text);
         e.Handled = true;
+    }
+
+    private static char? GetControlChar(Key key, ModifierKeys mods)
+    {
+        if ((mods & ModifierKeys.Control) == 0 || (mods & ModifierKeys.Alt) != 0)
+            return null;
+
+        string? ch = KeyHelper.GetCharFromKey(key, ignoreAlt: true, ignoreControl: true);
+        return string.IsNullOrEmpty(ch) ? null : ch[0];
     }
 
     private static TerminalKey ToTerminalKey(Key key) => key switch
