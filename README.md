@@ -1,284 +1,131 @@
 ## VirtualTerminal
 
-**VirtualTerminal** is a small, UI-agnostic VT/ANSI terminal engine for .NET with WPF and Avalonia controls.  
-It parses terminal escape sequences into a cross-platform screen buffer and lets you plug in different backends (local ConPTY shell, SSH, or custom sessions) through a single `ITerminalSession` abstraction.
+**VirtualTerminal** is a UI-agnostic VT/ANSI terminal engine for .NET with **WPF**, **Avalonia** and **Windows Forms** controls.
+It decodes terminal escape sequences into a cross-platform screen buffer and reaches a backend through one abstraction, `ITerminalSession`: a local ConPTY or Unix shell, an SSH connection, or your own session.
 
-This repository contains:
+### Repository contents
 
-- **VirtualTerminal** – the core engine: `TerminalDecoder`, `TerminalScreenBuffer`, `TerminalState`, options and session abstractions.
-- **VirtualTerminal.WPF** – `TerminalControl` for WPF (`System.Windows.Controls.Control`).
-- **VirtualTerminal.Avalonia** – `TerminalControl` for Avalonia (`Avalonia.Controls.TemplatedControl`).
-- **VirtualTerminal.CommandLine** – `CommandLineSession`, a ConPTY-backed local shell. (Windows only)
-- **VirtualTerminal.SecureShell** – `SecureShellSession`, an SSH.NET-backed remote shell.
-- **VirtualTerminal.TestApp** – a small WPF demo application
+| Project | Contents |
+| --- | --- |
+| `VirtualTerminal` | Core engine: `TerminalDecoder`, `TerminalScreenBuffer`, `TerminalSession`, `ITerminalSession`, terminal modes and options. |
+| `VirtualTerminal.WPF` | `TerminalControl` for WPF (`System.Windows.Controls.Control`) plus the post-process shader plumbing. |
+| `VirtualTerminal.Avalonia` | `TerminalControl` for Avalonia (`Avalonia.Controls.TemplatedControl`). |
+| `VirtualTerminal.WinForms` | `TerminalControl` for Windows Forms (`System.Windows.Forms.Control`), GDI rendering. |
+| `VirtualTerminal.CommandLine` | `CommandLineSession` (Windows ConPTY) and `UnixPtySession` (Unix PTY). |
+| `VirtualTerminal.SecureShell` | `SecureShellSession`, an SSH.NET-backed remote shell. |
+| `tests/VirtualTerminal.TestApp` | WPF demo: sessions, a multiplexer, and optional visual effects. |
 
----
+Target frameworks: `net10.0` for the engine, the Avalonia control and `VirtualTerminal.CommandLine`; `net10.0-windows` for the WPF and WinForms controls and `VirtualTerminal.SecureShell`.
 
-## Getting started
+## Quick start
 
-### Install / reference projects
-
-1. Add the `VirtualTerminal` project to your solution (or reference the compiled assembly).
-2. Add `VirtualTerminal.WPF` or `VirtualTerminal.Avalonia` depending on your UI stack.
-3. (Optional) Add `VirtualTerminal.CommandLine` and/or `VirtualTerminal.SecureShell` for those backends.
-4. Target `net10.0` (Avalonia / engine) or `net10.0-windows` (WPF backends and test apps).
-
-### Basic XAML setup
-
-#### WPF
+Reference `VirtualTerminal` (the other packages pull it in transitively), the control package for your UI stack, and a backend if you need one.
 
 ```xml
-<Window x:Class="MyApp.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vt="clr-namespace:VirtualTerminal;assembly=VirtualTerminal.WPF">
-
-    <Grid>
-        <vt:TerminalControl
-            x:Name="Terminal"
-            AllowDirectInput="True"
-            ScrollDownVisible="True"
-            Background="Black"
-            FontFamily="Cascadia Mono"
-            FontSize="14" />
-    </Grid>
+<!-- WPF -->
+<Window ... xmlns:vt="clr-namespace:VirtualTerminal;assembly=VirtualTerminal.WPF">
+    <vt:TerminalControl x:Name="Terminal"
+                        AllowDirectInput="True"
+                        Background="Black"
+                        FontFamily="Cascadia Mono"
+                        FontSize="14" />
 </Window>
 ```
 
-#### Avalonia
-
 ```xml
-<Window x:Class="MyApp.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vt="clr-namespace:VirtualTerminal;assembly=VirtualTerminal.Avalonia">
-
-    <vt:TerminalControl 
-        CurrentSession="{Binding Session}"
-        AllowDirectInput="True"
-        Background="Black"
-        FontFamily="Cascadia Mono"
-        TerminalFontSize="14" />
-</Window>
+<!-- Avalonia: the session and the font use the CurrentSession / Terminal* names -->
+<vt:TerminalControl x:Name="Terminal"
+                    CurrentSession="{Binding Session}"
+                    AllowDirectInput="True"
+                    Background="Black"
+                    TerminalFontFamily="Cascadia Mono"
+                    TerminalFontSize="14" />
 ```
-
-### Basic code-behind: attach a session
-
-Create a session instance and assign it to the control:
 
 ```csharp
-using VirtualTerminal;
-
-public partial class MainWindow : Window
-{
-    private CommandLineSession? _session;
-
-    public MainWindow()
-    {
-        InitializeComponent();
-
-        _session = new CommandLineSession(); // defaults to cmd.exe
-        Terminal.Session = _session;         // WPF
-        // Terminal.CurrentSession = _session; // Avalonia
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        base.OnClosed(e);
-        _session?.Dispose();
-    }
-}
+_session = new CommandLineSession();   // defaults to cmd.exe
+Terminal.Session = _session;          // WPF and WinForms
+// Terminal.CurrentSession = _session; // Avalonia
 ```
 
-> **Important**: the control does **not** own or dispose the session. Dispose the session yourself when the window/control is closed.
+Windows Forms builds its control in code:
 
----
+```csharp
+var terminal = new TerminalControl { Dock = DockStyle.Fill, Session = _session };
+```
 
-## Core concepts and public API
+> **The control never owns the session.** Dispose it yourself when the window or tab closes.
 
-### `TerminalControl`
+## Sessions
 
-The WPF and Avalonia controls render the active `ITerminalSession.Buffer` and forward keyboard input into the session.
+`ITerminalSession` is the one interface a backend implements:
 
-**Key properties**
+- `TerminalScreenBuffer Buffer { get; }`, `ITerminalDecoder Decoder { get; }`, `ITerminalTransport? Transport`
+- `Encoding InputEncoding { get; }` and `Encoding OutputEncoding { get; }` (UTF-8)
+- `string Title { get; }`, `int AvailableDataLength { get; }`
+- `void Resize(ushort columns, ushort rows, bool pushScrollback = true)`
+- `void Write(ReadOnlySpan<byte> data)`, `int Read(Span<byte> buffer)`, `byte[] ReadAll()`
+- events `BufferUpdated`, `InputAvailable` and `Disconnected`
+- `IDisposable` and `IAsyncDisposable`
 
-- **`Session`** / **`CurrentSession`** (`DependencyProperty` / `StyledProperty`)
-  - The active `ITerminalSession`.
-- **`AllowDirectInput`** (default `true`)
-  - If `true`, keyboard input is encoded as VT sequences and sent to the session.
-- **`CursorVisible`** (default `true`)
-  - Master cursor visibility (the engine still honors DECTCEM `ESC[?25l/h`).
-- **`CursorRenderer`** (default `DefaultTerminalCursorRenderer`)
-  - Pluggable cursor visual. Derive from `TerminalCursorRenderer` (one per framework, in the
-    `VirtualTerminal.Cursors` namespace of `VirtualTerminal.WPF` / `VirtualTerminal.Avalonia`)
-    and override `MoveTo`/`Render`. The control drives the renderer: it calls `MoveTo` with the
-    target cell rect whenever the cursor position changes and `Render` on every render pass, with
-    the current state in `IsCursorVisible` (focus/DECTCEM/master switch) and `CursorBlinkMode`
-    (DEC ?12). Blinking and animation are the renderer's own business — the default draws a thin
-    bar that snaps to the target cell and blinks on its own private 530ms timer; a custom
-    renderer can run its own clock (start/stop it in `Attach`/`Detach`), drive interpolation
-    from `MoveTo`, or draw a steady cursor. DECSCUSR (`ESC[ Ps SP q`) and OSC 12 (cursor color)
-    are parsed but ignored by the engine — cursor appearance is entirely the renderer's job.
-- **`ScrollDownVisible`** (default `true`)
-  - Shows a floating indicator when scrolled back in history.
-- **`Background`** / **`Foreground`**
-  - Default terminal colors.
-- **`FontFamily`** / **`FontSize`** (WPF) or **`TerminalFontFamily`** / **`TerminalFontSize`** (Avalonia)
-  - Rendering font.
-- **`LineHeight`**
-  - Line height multiplier.
-- **`ScrollbackLines`**
-  - Maximum number of scrollback lines to retain.
-- **`AutoScrolling`** (read-only)
-  - `true` when the viewport is pinned to the live bottom.
+`TerminalSession` in `VirtualTerminal.Session` is the base to derive from: it owns a decoder and a screen buffer, wires `BufferUpdated`, and a backend then only has to override `Write` and `Resize` and release itself in `Dispose`.
 
-**Key behavior**
+`TerminalDecoder.Write(ReadOnlySpan<byte>)` feeds the parser. `TerminalScreenBuffer` owns the primary and alternate grids, the scrollback ring, tab stops, the scroll region and dirty tracking — `Rows`, `Columns`, `GetRow(int)`, `GetScrollback()`, `ScrollbackCount`, `Resize(...)`, `SyncRoot`, `MarkRowClean(int)`.
 
-- Renders the active screen buffer using glyph-based text rendering.
-- Handles `PreviewKeyDown` / `PreviewTextInput` when `AllowDirectInput == true`.
-- Mouse wheel scrolls through scrollback.
-- `Ctrl + Mouse Wheel` zooms the terminal font.
+`TerminalScreenBuffer.DirtyRowsChanged` is the repaint contract: it is raised when a clean row becomes dirty, so a control can repaint from that signal instead of polling.
 
-### `ITerminalSession`
+## Controls
 
-The minimal interface any backend must implement.
+The controls render the active session's buffer with glyph-based text, encode keyboard and mouse input when `AllowDirectInput` is `true`, scroll the local scrollback with the wheel, and deliberately ignore `Ctrl`+wheel so the host can use it for zoom (the demo scales the font).
 
-**Members**
+- **`Session`** (WPF, WinForms) / **`CurrentSession`** (Avalonia) — the active `ITerminalSession`.
+- **`AllowDirectInput`** (default `true`) — send encoded keyboard input to the session.
+- **`CursorVisible`** (default `true`) — master cursor switch; DECTCEM (`ESC[?25l/h`) is still honoured.
+- **`CursorRenderer`** (default `DefaultTerminalCursorRenderer`) — pluggable cursor visual.
+- **`ScrollbackLines`** (default `10000`) and **`LineHeight`** (default `1.0`).
+- **`FontFamily`** / **`FontSize`** (WPF, and `Font` on WinForms) or **`TerminalFontFamily`** / **`TerminalFontSize`** (Avalonia).
+- **`Clear()`** — sends `ESC[2J ESC[H`.
+- WPF and Avalonia only: **`ResizeSettleDelay`** and **`ResizeRenderSuppression`**, both `TimeSpan.Zero` by default.
+- WPF only: **`AutoScrolling`** (read-only, `true` while the view is pinned to the live bottom), the **`ScreenUpdated`** event and **`GetVisibleScreenText()`** for hosts that scan the visible screen.
 
-- **`event EventHandler? BufferUpdated`** – raise when the buffer changes and the UI should repaint.
-- **`TerminalScreenBuffer Buffer { get; }`** – the screen buffer.
-- **`ITerminalDecoder Decoder { get; }`** – the VT decoder that writes into `Buffer`.
-- **`Encoding InputEncoding { get; }`** / **`Encoding OutputEncoding { get; }`**.
-- **`string Title { get; }`** – logical title of the session.
-- **`void Resize(ushort columns, ushort rows)`** – called when the control is resized.
-- **`void Write(ReadOnlySpan<byte> data)`** – writes input bytes to the backend.
-- **`int Read(Span<byte> buffer)`** / **`byte[] ReadAll()`** – reads response data from the backend (e.g. replies to DA/DSR queries).
+A custom cursor derives from `TerminalCursorRenderer` (in `VirtualTerminal.Cursors`, shipped by the WPF and Avalonia packages) and overrides `MoveTo(Rect)` and `Render(DrawingContext)`. The control calls `MoveTo` whenever the cursor cell changes and `Render` on every pass, with `IsCursorVisible`, `CursorBlinkMode`, `Shape` (DECSCUSR) and `BackgroundColor` (OSC 12) taken from terminal state. Blinking and animation belong to the renderer; `Attach`/`Detach` is where it can start and stop its own clock.
 
-### `TerminalSession`
+### Built-in commands
 
-Recommended abstract base class in `VirtualTerminal.Session`.
-
-It owns a `TerminalDecoder` and a `TerminalScreenBuffer`, wires `BufferUpdated`, and provides:
-
-- **`void Resize(ushort columns, ushort rows)`** – resizes the local decoder buffer.
-- **`void Write(ReadOnlySpan<byte> data)`** – writes to the local decoder and notifies the UI.
-- **`protected void NotifyBufferUpdated()`** – raises `BufferUpdated`.
-- **`IDisposable`** pattern.
-
-Derived sessions override `Write` and `Resize` to talk to the actual backend.
-
-### `TerminalDecoder`
-
-Parses incoming VT/ANSI byte streams and applies them to a `TerminalScreenBuffer`.  
-Key method: **`void Write(ReadOnlySpan<byte> data)`**.
-
-### `TerminalScreenBuffer`
-
-The engine screen buffer. It owns:
-
-- the primary and alternate screen grids,
-- the scrollback ring,
-- tab stops,
-- the scroll region,
-- dirty-row tracking.
-
-Public API includes `Rows`, `Columns`, `GetRow(int)`, `GetScrollback()`, `Resize(...)`, `ScrollbackCount`, `HasDirtyRows`, `MarkRowClean`, `SyncRoot`, etc.
-
----
-
-## Addons
-
-- **VirtualTerminal.CommandLine** – `CommandLineSession` for local ConPTY shells (`cmd.exe`, PowerShell, etc.).
-- **VirtualTerminal.SecureShell** – `SecureShellSession` for SSH.NET remote shells.
-
-Each addon has its own README with setup and usage:
-
-- `VirtualTerminal.CommandLine/README.md`
-- `VirtualTerminal.SecureShell/README.md`
-
----
-
-## Small features & UX details
-
-- **Clear screen**: `TerminalControl.Clear()` sends `ESC[2J ESC[H`.
-- **Font zoom**: `Ctrl + Mouse Wheel` changes the render font size.
-- **Scroll-to-bottom indicator**: appears when scrolled up; click or press a key to return to live output.
-- **Auto-scrolling**: when at the bottom, new output keeps the view pinned.
-- **Resize debounce**: both controls debounce rapid window resize events and suppress intermediate renders so backends like ConPTY have time to produce a clean reflow frame.
-
-### Context menu and built-in commands
-
-Both controls expose static commands for common terminal operations. If no `ContextMenu` is assigned, the right mouse button behaves in terminal style: **copy** when text is selected, **paste** otherwise. If you assign a `ContextMenu`, the control lets the framework open it and the commands can be used from XAML.
-
-**WPF**
+WPF exposes static `RoutedUICommand`s and Avalonia static `TerminalCommand`s: `CopyCommand`, `PasteCommand`, `SelectAllCommand`, `ClearCommand` and `ScrollToBottomCommand`.
 
 ```xml
-<vt:TerminalControl x:Name="Terminal" ...>
-    <vt:TerminalControl.ContextMenu>
-        <ContextMenu>
-            <MenuItem Command="{x:Static vt:TerminalControl.CopyCommand}"
-                      CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Command="{x:Static vt:TerminalControl.PasteCommand}"
-                      CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <Separator />
-            <MenuItem Command="{x:Static vt:TerminalControl.SelectAllCommand}"
-                      CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Command="{x:Static vt:TerminalControl.ClearCommand}"
-                      CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-        </ContextMenu>
-    </vt:TerminalControl.ContextMenu>
-</vt:TerminalControl>
+<vt:TerminalControl.ContextMenu>
+    <ContextMenu>
+        <MenuItem Command="{x:Static vt:TerminalControl.CopyCommand}"
+                  CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        <MenuItem Command="{x:Static vt:TerminalControl.PasteCommand}"
+                  CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+    </ContextMenu>
+</vt:TerminalControl.ContextMenu>
 ```
 
-**Avalonia**
+With no `ContextMenu` set, the right mouse button behaves the terminal way — copy when something is selected, paste otherwise. WinForms exposes the same operations as `Copy()` and `Paste()`.
 
-```xml
-<vt:TerminalControl x:Name="Terminal" ...>
-    <vt:TerminalControl.ContextMenu>
-        <ContextMenu>
-            <MenuItem Command="{x:Static vt:TerminalControl.CopyCommand}" CommandParameter="{Binding #Terminal}" />
-            <MenuItem Command="{x:Static vt:TerminalControl.PasteCommand}" CommandParameter="{Binding #Terminal}" />
-            <Separator />
-            <MenuItem Command="{x:Static vt:TerminalControl.SelectAllCommand}" CommandParameter="{Binding #Terminal}" />
-            <MenuItem Command="{x:Static vt:TerminalControl.ClearCommand}" CommandParameter="{Binding #Terminal}" />
-        </ContextMenu>
-    </vt:TerminalControl.ContextMenu>
-</vt:TerminalControl>
-```
+### Keyboard
 
-| Command | Action |
-| --- | --- |
-| `CopyCommand` | Copies the current selection to the clipboard. |
-| `PasteCommand` | Pastes the clipboard content into the session. |
-| `SelectAllCommand` | Selects the entire visible screen. |
-| `ClearCommand` | Sends `ESC[2J ESC[H` to clear the screen. |
+- Printable keys are sent as text. `Enter`, `Tab`, `Backspace`, `Esc`, the arrows, `Home`/`End`/`Insert`/`Delete`/`PageUp`/`PageDown` and `F1`–`F12` are encoded as VT sequences, honouring modifiers (`CSI 1;N…`), `DECCKM` and backspace-sends-`^H`.
+- **`Ctrl`+key sends the C0 control code** — `Ctrl+C` is `0x03`, `Ctrl+A` is `0x01` — so interrupts and readline keys reach the running program. Under the Kitty keyboard protocol the same stroke is sent as `CSI <codepoint>;<mods>u`.
+- **`Ctrl+Shift+C`** copies the selection and **`Ctrl+V`** pastes.
+- **Left `Alt`** + character sends the xterm meta sequence `ESC <char>`; AltGr is left to text input.
+- When the program enables mouse reporting (`DECSET 1000/1002/1003`), clicks, drags and the wheel are forwarded to it (SGR 1006 when requested); hold **Shift** to select text locally instead.
 
-`Ctrl+C`/`Ctrl+V` and `Ctrl+Shift+C` keep working as before.
+## Optional visual effects (WPF)
 
----
+`VirtualTerminal.WPF` ships the post-process plumbing: `PostProcessEffect` as a base for pixel-shader effects, `PostProcess.Attach`/`Detach` to apply one to any element and keep its size uniform in sync, and `ShaderResource` to load the compiled shader from an application resource. Shader resources belong to the application, so effects can live outside the library; the demo app has worked examples (bloom, a CRT television, a Portal-style recolour, a BEL flashbang and a VS Code "power mode"). An effect that needs to know where the caret is — for a flash, a particle burst or a popup — can read `TerminalControl.CaretBounds` and `TerminalControl.CellSize`. Nothing in the control references these effects: they are opt-in attachments.
 
-## Notes & limitations
+## Notes and limitations
 
-- **ConPTY resize**: ConPTY handles its own reflow. The engine resizes the local geometry and lets ConPTY repaint/overwrite the visible area. A minimum grid size (10×3) is enforced to avoid shell resets at extremely small sizes.
-- **Windows-only backends**: `VirtualTerminal.CommandLine` and `VirtualTerminal.SecureShell` target `net10.0-windows`. The core engine and Avalonia control target `net10.0`.
+- **Resizing** applies immediately by default: `ResizeSettleDelay` and `ResizeRenderSuppression` are `TimeSpan.Zero`, so the session reflows once per size change. Raise them (for example 80 ms settle, 100 ms suppression) when a backend emits a dirty intermediate reflow. A minimum grid of 10×3 is enforced.
+- **ConPTY** owns its own reflow; the engine resizes the local geometry and lets ConPTY repaint the visible area.
+- **Dispose sessions yourself** — the control does not own them. `Dispose()` on a control releases its renderer and timers, and the control must not be used afterwards.
+- **Platforms**: the WPF and WinForms controls and the SSH addon are Windows-only; the engine, the Avalonia control and `UnixPtySession` are cross-platform.
 
----
+## License
 
-## Changelog
-
-### Unreleased
-
-#### WPF `TerminalControl`
-
-- **xterm mouse tracking forwarding.** When the running app has enabled mouse reporting (`DECSET 1000/1002/1003`), clicks, drags and wheel are forwarded to it as xterm sequences (SGR 1006 when enabled, legacy otherwise) instead of being used for local selection and scrollback. This lets full-screen TUIs (e.g. `claude` in fullscreen mode) receive mouse events. `Shift` bypasses forwarding so the user can still copy text from a mouse-owning app. New internal helpers: `IsMouseReporting`, `ShouldForwardToApp`, `MapMouseButton`, `ShouldReportMotion`; state `_trackedButton` tracks the held button for button-event/any-event motion.
-- **Meta (Alt) key sequences.** WPF does not fire `TextInput` while Alt is held, so character keys with Alt were dropped. The control now composes the xterm meta sequence `ESC + <base char>` for **left Alt** + printable, resolving `e.SystemKey` (WPF reports `Key.System` under Alt). **AltGr (right Alt)** is excluded: it composes alternate characters (e.g. `AltGr+2 = @`) and already arrives through `OnPreviewTextInput`. `Ctrl+Alt` is also excluded (not pure meta). New `KeyHelper.GetCharFromKey(Key, bool ignoreAlt)` neutralizes Alt in the keyboard state before `ToUnicode`, and `KeyHelper.IsRightAltPressed()` distinguishes AltGr.
-- **Lifecycle fix.** `Unloaded` no longer disposes the control: WPF raises `Unloaded` whenever the control leaves the visual tree (reparenting, template re-application, content swap) but the same instance can be reattached and must keep rendering. `OnControlLoaded`/`OnControlUnloaded` now only start/stop the dispatcher timers; tearing down the renderer is the owner's job via `Dispose`. Previously, disposing on `Unloaded` left `_rendererConfigured` true with a released `GlyphCache` and every later `OnRender` threw "GlyphCache not configured". `Dispose` is now idempotent and gates renders via `_disposed` / `_rendererConfigured`.
-- **Host screen scan.** New `GetVisibleScreenText()` returns the visible screen (primary or alternate buffer) one row per line, read under the buffer lock, and the `ScreenUpdated` event is raised on the UI thread (at `DispatcherPriority.Background`, after the visual is invalidated) whenever the session buffer updates. Lets the host scan the visible screen for sentinels (e.g. a pending-question marker) without polling.
-
-#### `VirtualTerminal.Input.MouseEncoder`
-
-- New `EncodeMotion(TerminalMouseButton?, int x, int y, TerminalModifier, bool sgrEncoding)` for pointer-motion (drag/hover) reports. Bit 5 (value 32) of the code marks a motion event; `button == null` reports motion with no button down (any-event mode).
-
-#### `VirtualTerminal.CommandLine` (Win32ProcessFactory)
-
-- `CreateProcess` now receives `info.Environment` and `info.CurrentDirectory` instead of `null`/`null`. Previously the configured working directory for the ConPTY session (`ProcessCreationInfo.CurrentDirectory`) was ignored and the shell started in the host's cwd.
+Apache License 2.0 — see [LICENSE.txt](LICENSE.txt).

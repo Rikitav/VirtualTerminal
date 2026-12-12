@@ -1,7 +1,11 @@
 ## VirtualTerminal.CommandLine
 
-**VirtualTerminal.CommandLine** is an addon for the core `VirtualTerminal` library that provides a `CommandLineSession` implementation based on Windows ConPTY.  
-It lets you host a real local command line (e.g. `cmd.exe`, PowerShell, custom CLI apps) inside the WPF or Avalonia `TerminalControl`.
+**VirtualTerminal.CommandLine** is the local-shell addon for the core `VirtualTerminal` library. It provides two `TerminalSession` implementations:
+
+- **`CommandLineSession`** — a Windows pseudoconsole (ConPTY) session: `cmd.exe`, PowerShell, or any console program.
+- **`UnixPtySession`** — a session on the POSIX pseudo-terminal of the host, so a real shell runs on Linux/macOS.
+
+Either one plugs straight into the `TerminalControl` of the WPF, Avalonia or WinForms packages.
 
 ---
 
@@ -9,10 +13,8 @@ It lets you host a real local command line (e.g. `cmd.exe`, PowerShell, custom C
 
 ### Reference the project
 
-1. Add a project reference from your app to:
-   - `VirtualTerminal.CommandLine`
-   - `VirtualTerminal` (core – already referenced by the addon).
-2. Ensure your app targets `net10.0-windows` (ConPTY is Windows-only).
+1. Add a project or package reference to `VirtualTerminal.CommandLine`; it already references `VirtualTerminal`.
+2. It targets `net10.0`, so a `net10.0` or `net10.0-windows` app can reference it.
 
 ### Basic usage
 
@@ -48,66 +50,43 @@ public partial class MainWindow : Window
 }
 ```
 
-You now have an interactive command prompt embedded directly in your window.
+You now have an interactive command prompt embedded in your window. On a Unix host, start a PTY session instead:
+
+```csharp
+_session = new UnixPtySession();                          // the user's default shell
+var bash = new UnixPtySession("/bin/bash", "/home/me");   // shell, working directory
+```
 
 ---
 
-## `CommandLineSession` API
+## `CommandLineSession` (Windows ConPTY)
 
-Located in `CommandLineSession.cs` (namespace `VirtualTerminal`).
-
-### Purpose
-
-Concrete `TerminalSession` implementation backed by Windows ConPTY:
+Namespace `VirtualTerminal`, in `CommandLineSession.cs`.
 
 - Creates a pseudoconsole and spawns a child process attached to it.
-- Reads child output in a background loop and feeds it to the local `TerminalDecoder`.
-- Forwards user input into the child process.
+- Reads the child's output on a background loop, converts it from the session encoding and feeds it to the local `TerminalDecoder`, notifying the UI through `BufferUpdated`.
+- Forwards user input to the child process.
 
 ### Constructors
 
-- **`CommandLineSession()`**
-  - Starts the default Windows shell: `C:\Windows\System32\cmd.exe`.
-- **`CommandLineSession(string application)`**
-  - Starts `application` as the child process.
-  - Uses `Encoding.UTF8` as `InputEncoding`.
-- **`CommandLineSession(ProcessCreationInfo processInfo)`**
-  - Full control over command line, working directory, etc.
+- **`CommandLineSession()`** — starts `C:\Windows\System32\cmd.exe`.
+- **`CommandLineSession(string application)`** — starts `application` as the child process.
+- **`CommandLineSession(ProcessCreationInfo process)`** — full control over command line, working directory and environment (`VirtualTerminal.Interop.ProcessCreationInfo`).
 
-### Properties
+### Members
 
-- **`override string Title`**
-  - Derived from the started executable name.
-- **`PseudoConsole PseudoConsole`**
-  - Exposes the underlying `PseudoConsole` instance (process + pipes).
+- **`override string Title`** — derived from the started executable.
+- **`PseudoConsole PseudoConsole`** — the underlying pseudoconsole (child process plus pipes).
+- **`override void Resize(ushort columns, ushort rows, bool pushScrollback = false)`** — resizes the local buffer geometry and tells ConPTY the new size.
+- **`override void Write(ReadOnlySpan<byte> data)`** — writes input bytes to the child's stdin.
 
-### Input and output pipeline
+### Resize
 
-Internally, `CommandLineSession`:
-
-- Starts a long-running background task `ReadOutputLoop()`:
-  - Reads from `PseudoConsole.Reader`.
-  - Converts from `InputEncoding` to the decoder encoding.
-  - Writes into `Decoder` and calls `NotifyBufferUpdated()` to trigger UI re-rendering.
-- Overrides **`Write(ReadOnlySpan<byte> data)`**:
-  - Writes input bytes into `PseudoConsole.Writer`.
-
-### Resize behavior
-
-`Resize(ushort columns, ushort rows)`:
-
-1. Resizes the local `TerminalScreenBuffer` geometry.
-2. Tells ConPTY about the new size via `PseudoConsole.Resize(columns, rows)`.
-
-ConPTY owns the actual reflow; the local buffer is resized to match the new dimensions and the control lets ConPTY repaint the visible area.
+ConPTY owns the reflow, so `Resize` resizes the local `TerminalScreenBuffer` *without* pushing rows into scrollback and calls `PseudoConsole.Resize(columns, rows)`; ConPTY then repaints the visible area itself. The engine deliberately does not clear the screen first, which would flash a blank frame.
 
 ### Disposal
 
-- **`protected override void Dispose(bool disposing)`**
-  - Cancels and disposes the read loop.
-  - Disposes `PseudoConsole`.
-
-Always dispose `CommandLineSession` when you are done:
+`Dispose` cancels the read loop and disposes the `PseudoConsole`. Always dispose the session yourself — the control does not own it:
 
 ```csharp
 _session?.Dispose();
@@ -115,44 +94,44 @@ _session?.Dispose();
 
 ---
 
+## `UnixPtySession`
+
+Namespace `VirtualTerminal`, in `UnixPtySession.cs`. Runs a shell on the host's pseudo-terminal, so the child sees a real TTY.
+
+- **`UnixPtySession(string? shellPath = null, string? workingDirectory = null, IReadOnlyDictionary<string, string>? environment = null)`** — `null` starts the user's default shell in the current directory; the dictionary adds environment variables to the child's.
+- **`override void Write(ReadOnlySpan<byte> data)`** — writes input bytes to the PTY master.
+- **`override string Title`** — reports the shell.
+
+It is for Unix hosts; on Windows use `CommandLineSession`. Dispose it like any session.
+
+---
+
 ## `PseudoConsole` and interop
 
-`VirtualTerminal.CommandLine.Interop` contains the plumbing that connects the Windows pseudoconsole to the engine:
+`VirtualTerminal.Interop` holds the Windows plumbing:
 
-### `PseudoConsoleFactory`
+- **`PseudoConsole`** — the ConPTY handle, child process, stdin writer and stdout reader, exposing `Reader`, `Writer` and `Resize`.
+- **`PseudoConsoleFactory.Start(TerminalScreenBuffer buffer, ProcessCreationInfo processInfo)`** — creates the pipes, calls `CreatePseudoConsole` with the buffer dimensions, starts the child through `Win32ProcessFactory.Start` and returns the `PseudoConsole` wrapping it.
 
-- **`static PseudoConsole Start(TerminalScreenBuffer buffer, ProcessCreationInfo processInfo)`**
-  - Creates anonymous pipes for stdin/stdout.
-  - Calls `CreatePseudoConsole` with buffer dimensions.
-  - Starts a child process via `Win32ProcessFactory.Start`.
-  - Returns a `PseudoConsole` wrapping the ConPTY handle, child process, stdin writer and stdout reader.
-
-You usually don’t need to use `PseudoConsoleFactory` directly unless you are building a custom session around it.
+You only need these directly if you build a custom session around ConPTY.
 
 ---
 
-## Example: starting a custom CLI app
+## Starting a custom program
 
 ```csharp
-// PowerShell
-var psSession = new CommandLineSession(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
-Terminal.Session = psSession;
-
-// Python REPL
-var replSession = new CommandLineSession(@"C:\python314\python.exe");
-Terminal.Session = replSession;
-
-// Any console tool
-var toolSession = new CommandLineSession(@"C:\path\to\mytool.exe");
-Terminal.Session = toolSession;
+var powershell = new CommandLineSession(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+var python = new CommandLineSession(@"C:\python314\python.exe");
+var tool = new CommandLineSession(@"C:\path\to\mytool.exe");
+Terminal.Session = tool;
 ```
 
-All VT-compatible output from the tool will be rendered in the `TerminalControl`.
+All VT output from the program is rendered by the control.
 
 ---
 
-## Tips & limitations
+## Tips and limitations
 
-- **Windows-only**: ConPTY is available on modern Windows 10/11; the project targets `net10.0-windows`.
-- **Encoding**: `CommandLineSession` uses UTF-8 by default.
-- **Resizing**: the control debounces rapid resize events and suppresses intermediate renders so ConPTY can produce a clean reflow frame. A minimum grid size of 10×3 is enforced to prevent shells from resetting at extremely small window sizes.
+- **Host support**: ConPTY needs a modern Windows 10/11; `UnixPtySession` needs a Unix host.
+- **Encoding**: UTF-8 for both sessions (`TerminalSession` fixes `InputEncoding` and `OutputEncoding` to UTF-8).
+- **Resizing** applies immediately by default — the controls' `ResizeSettleDelay` and `ResizeRenderSuppression` are `TimeSpan.Zero`, so the session reflows once per size change. Raise them if you want a drag batched into fewer reflows. A minimum grid of 10×3 is enforced so shells do not reset at extremely small window sizes.
