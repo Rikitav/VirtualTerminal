@@ -460,6 +460,8 @@ public partial class TerminalControl : Control, IDisposable
     {
         _resizeTimer.Stop();
         _deferredRenderTimer.Stop();
+
+        Effect = null;
         _cursorRenderer.Detach();
     }
 
