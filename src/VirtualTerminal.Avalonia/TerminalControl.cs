@@ -587,12 +587,9 @@ public partial class TerminalControl : TemplatedControl, IDisposable
         double padLeft = Padding.Left;
         double padTop = Padding.Top;
 
+        // Padding only moves the text; the background fills the whole control.
         if (Background is not null)
-        {
-            double bgW = Math.Max(0, Bounds.Width - padLeft - Padding.Right);
-            double bgH = Math.Max(0, Bounds.Height - padTop - Padding.Bottom);
-            context.DrawRectangle(Background, null, new Rect(padLeft, padTop, bgW, bgH));
-        }
+            context.DrawRectangle(Background, null, new Rect(Bounds.Size));
 
         Size cell = _renderer.CellSize;
 

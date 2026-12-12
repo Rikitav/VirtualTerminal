@@ -477,17 +477,10 @@ public partial class TerminalControl : Control, IDisposable
             return;
         }
 
-        Size cell = _renderer.CellSize;
-        double padLeft = Padding.Left;
-        double padTop = Padding.Top;
-        double padRight = Padding.Right;
-        double padBottom = Padding.Bottom;
-
         context.PushClip(new RectangleGeometry(new Rect(RenderSize)));
-        context.PushTransform(new TranslateTransform(padLeft, padTop));
 
-        Rect contentRect = new(0, 0, Math.Max(0, RenderSize.Width - padLeft - padRight), Math.Max(0, RenderSize.Height - padTop - padBottom));
-        context.DrawRectangle(_backgroundBrush, null, contentRect);
+        context.DrawRectangle(_backgroundBrush, null, new Rect(RenderSize));
+        context.PushTransform(new TranslateTransform(Padding.Left, Padding.Top));
 
         lock (_decoder.Buffer.SyncRoot)
         {
