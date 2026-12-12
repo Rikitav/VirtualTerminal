@@ -1,9 +1,11 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using VirtualTerminal.Controls;
 using VirtualTerminal.Cursors;
 using VirtualTerminal.Interfaces;
+using VirtualTerminal.Rendering;
 
 namespace VirtualTerminal.TestApp;
 
@@ -18,9 +20,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        SetupMultiplexerDemo();
+        mainWindow.Content = CreateDemoTerminal();
+        //SetupMultiplexerDemo();
     }
 
+    /*
     private void SetupMultiplexerDemo()
     {
         PART_Multiplexer.NewPaneFactory = () => CreateDemoTerminal();
@@ -78,17 +82,64 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
-        PART_StatusText.Text = $"Panes: {PART_Multiplexer.PaneCount} | Active: {PART_Multiplexer.ActiveControl?.GetType().Name ?? "None"}";
+        //PART_StatusText.Text = $"Panes: {PART_Multiplexer.PaneCount} | Active: {PART_Multiplexer.ActiveControl?.GetType().Name ?? "None"}";
     }
+    */
 
     private TerminalControl CreateDemoTerminal(ITerminalSession? session = null)
     {
         TerminalControl terminal = new TerminalControl
         {
+            Padding = new Thickness(20),
             AllowDirectInput = true,
             Background = Brushes.Black,
             FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
             CursorRenderer = new AnimatedTerminalCursorRenderer(),
+        };
+
+        // Optional and entirely outside the control: any element can be shaded like this.
+        if (PortalEffect.IsAvailable && PortalEffect.IsSupported)
+        {
+            PostProcess.Attach(terminal, new PortalEffect(), scanBarPeriod: TimeSpan.FromSeconds(6));
+        }
+
+        // Also optional: flashbang + sting whenever the program rings the bell (BEL, 0x07).
+        BellFlashbang.Attach(terminal, new BellFlashbangOptions()
+        {
+            //*
+            // Lobotomy
+            SoundFilePath = "D:\\Downloads\\lobotomy-sound-effect.wav",
+            FlashHold = TimeSpan.FromSeconds(0.5),
+            FlashDuration = TimeSpan.FromSeconds(15),
+            //*/
+
+            /*
+            // Ultrakill Parry
+            SoundFilePath = "D:\\Downloads\\parry-ultrakill.wav",
+            FlashHold = TimeSpan.Zero,
+            FlashDuration = TimeSpan.FromSeconds(0.5),
+            //*/
+
+            /*
+            // Lie
+            SoundFilePath = "D:\\Downloads\\lie.wav",
+            FlashHold = TimeSpan.FromSeconds(0.1),
+            FlashDuration = TimeSpan.FromSeconds(0.5),
+            FlashColor = Colors.Red,
+            //*/
+        });
+
+        // Also optional: VS Code style "power mode" - shake, particles and a combo counter per keystroke.
+        PowerMode.Attach(terminal);
+
+        terminal.MouseWheel += (s, e) =>
+        {
+            if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl))
+            {
+                double scaleChange = e.Delta > 0 ? 1.1 : 0.9;
+                terminal.FontSize = Math.Clamp(terminal.FontSize * scaleChange, 6, 72);
+                e.Handled = true;
+            }
         };
 
         if (session != null)
@@ -117,6 +168,7 @@ public partial class MainWindow : Window
         return terminal;
     }
 
+    /*
     private UIElement CreateGenericWpfControl(string title)
     {
         Border border = new Border
@@ -203,4 +255,5 @@ public partial class MainWindow : Window
         PART_Multiplexer.RestoreLayoutState(_savedLayout, id =>
             id == "Terminal" ? CreateDemoTerminal() : CreateGenericWpfControl("Restored Pane"));
     }
+    */
 }
