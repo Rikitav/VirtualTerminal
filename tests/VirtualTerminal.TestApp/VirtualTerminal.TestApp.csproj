@@ -31,4 +31,10 @@
     </Compile>
   </ItemGroup>
 
+  <ItemGroup>
+    <Resource Include="Effects\Bloom\Bloom.ps" />
+    <Resource Include="Effects\CrtTv\Crt.ps" />
+    <Resource Include="Effects\Portal\Portal.ps" />
+  </ItemGroup>
+
 </Project>
