@@ -452,6 +452,7 @@ public partial class TerminalControl : Control, IDisposable
         if (_disposed)
             return;
 
+        ReconfigureRenderer();
         _cursorRenderer.Attach(this);
     }
 
