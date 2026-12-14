@@ -9,6 +9,9 @@ public partial class MainForm : Form
     {
         InitializeComponent();
         terminalControl1.Session = new CommandLineSession("cmd.exe");
-        terminalControl1.CursorRenderer = new AnimatedTerminalCursorRenderer();
+        terminalControl1.CursorRenderer = new AnimatedTerminalCursorRenderer()
+        {
+            FrameInterval = TimeSpan.MinValue
+        };
     }
 }
