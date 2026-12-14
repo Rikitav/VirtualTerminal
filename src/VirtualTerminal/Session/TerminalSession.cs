@@ -130,9 +130,15 @@ public abstract class TerminalSession : CriticalFinalizerObject, ITerminalSessio
         }
     }
 
+    /// <summary>
+    /// Finalizes session attached to the specified <see cref="ITerminalTransport"/>.
+    /// </summary>
     ~TerminalSession()
     {
-        Dispose(false);
+        if (_disposed)
+            return;
+
+        Dispose();
     }
 
     /// <summary>

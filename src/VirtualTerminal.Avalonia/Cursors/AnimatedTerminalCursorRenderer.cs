@@ -114,9 +114,9 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
     }
 
     /// <inheritdoc/>
-    public override void Render(DrawingContext context)
+    protected override void RenderCore(DrawingContext context)
     {
-        if (!IsCursorVisible || !_hasTarget)
+        if (!_hasTarget)
             return;
 
         IBrush brush = CursorBrush();
@@ -144,7 +144,9 @@ public sealed class AnimatedTerminalCursorRenderer : TerminalCursorRenderer
             _timer.Stop();
         }
 
-        TerminalControl?.InvalidateVisual();
+        // A hidden cursor is not drawn, so there is nothing to repaint while it glides.
+        if (IsCursorVisible)
+            TerminalControl?.InvalidateVisual();
     }
 
 

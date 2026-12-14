@@ -46,9 +46,9 @@ public sealed class DefaultTerminalCursorRenderer : TerminalCursorRenderer
     public override void MoveTo(RectangleF cellRect) => _currentRect = cellRect;
 
     /// <inheritdoc/>
-    public override void Render(Graphics graphics)
+    protected override void RenderCore(Graphics graphics)
     {
-        if (!IsCursorVisible || (CursorBlinkMode && !_blinkOn))
+        if (CursorBlinkMode && !_blinkOn)
             return;
 
         graphics.FillRectangle(_brush, GetShapeRect(_currentRect, Shape));

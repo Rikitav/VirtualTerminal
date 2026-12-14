@@ -610,15 +610,23 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
                 return;
             }
 
-            // DECRQSS: CSI ? Ps $ p
-            if (fc == 'p' && intermediates.Length == 1 && intermediates[0] == '$' && privateMarker == '?')
+            // DECRQM: CSI Ps $ p (ANSI) or CSI ? Ps $ p (DEC private) asks for the state of a mode,
+            // answered as CSI Ps;Pm $ y with Pm 1 = set, 2 = reset and 0 = not recognised.
+            if (fc == 'p' && intermediates.Length == 1 && intermediates[0] == '$')
             {
-                RequestSelectionOrSetting(parameters.At(0, 0));
+                ReportMode(parameters.At(0, 0), privateMarker == '?');
                 return;
             }
 
             if (intermediates.Length == 1)
             {
+                // DECSTR: soft terminal reset.
+                if (intermediates[0] == (byte)'!' && fc == 'p')
+                {
+                    SoftReset();
+                    return;
+                }
+
                 if (intermediates[0] == (byte)'*' && fc == 'y')
                 {
                     DecRequestChecksumRectangularArea(parameters);
@@ -1548,22 +1556,49 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         Respond($"\x1b[{(ps == 1 ? 2 : 3)};1;1;112;112;1;0x");
     }
 
-    private void RequestSelectionOrSetting(int ps)
+    private void ReportMode(int mode, bool privateMode)
     {
-        // DECRQSS: respond with the current value of the requested setting.
-        switch (ps)
-        {
-            // SGR
-            case 1:
-                Respond($"\x1bP1$r{EncodeSgr()}\x1b\\");
-                break;
-
-            // Invalid request: respond with DCS 0 $ r ST.
-            default:
-                Respond("\x1bP0$r\x1b\\");
-                break;
-        }
+        int status = privateMode ? PrivateModeStatus(mode) : AnsiModeStatus(mode);
+        Respond(privateMode ? $"\x1b[?{mode};{status}$y" : $"\x1b[{mode};{status}$y");
     }
+
+    private int PrivateModeStatus(int mode)
+    {
+        TerminalModes modes = State.Modes;
+        return mode switch
+        {
+            1 => ModeStatus(modes.ApplicationCursorKeys),
+            5 => ModeStatus(modes.ReverseVideo),
+            6 => ModeStatus(modes.OriginMode),
+            7 => ModeStatus(modes.AutoWrap),
+            12 => ModeStatus(modes.CursorBlink),
+            25 => ModeStatus(modes.CursorVisible),
+            47 or 1047 or 1049 => ModeStatus(Buffer.IsAlternate),
+            66 => ModeStatus(modes.ApplicationKeypad),
+            67 => ModeStatus(modes.BackspaceSendsControlH),
+            69 => ModeStatus(modes.LeftRightMarginMode),
+            1000 => ModeStatus(modes.MouseTracking == MouseTrackingMode.X10),
+            1002 => ModeStatus(modes.MouseTracking == MouseTrackingMode.ButtonEvent),
+            1003 => ModeStatus(modes.MouseTracking == MouseTrackingMode.AnyEvent),
+            1004 => ModeStatus(modes.FocusReporting),
+            1006 => ModeStatus(modes.SgrMouseEncoding),
+            2004 => ModeStatus(modes.BracketedPaste),
+            2026 => ModeStatus(modes.SynchronizedOutput),
+
+            // DECSC saves and restores the cursor as an action, so there is no state to report.
+            1048 => 2,
+            _ => 0,
+        };
+    }
+
+    private int AnsiModeStatus(int mode) => mode switch
+    {
+        4 => ModeStatus(State.Modes.InsertMode),
+        20 => ModeStatus(State.Modes.LineFeedNewLine),
+        _ => 0,
+    };
+
+    private static int ModeStatus(bool set) => set ? 1 : 2;
 
 
     private void FullReset()
@@ -1583,6 +1618,39 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
         State.SavedCursorX = 0;
         State.SavedCursorY = 0;
         Buffer.ClearAllTabStops();
+    }
+
+    private void SoftReset()
+    {
+        // DECSTR: reset the VT100 state (modes, margins, SGR, saved cursor) and home the cursor.
+        // The screen content, the scrollback, the tab stops and the xterm extensions (mouse
+        // reporting, bracketed paste, alternate screen) are deliberately left alone.
+        _pendingReturn = false;
+        _pendingLineFeeds = 0;
+
+        State.Modes.ApplicationCursorKeys = false;
+        State.Modes.OriginMode = false;
+        State.Modes.AutoWrap = true;
+        State.Modes.ReverseVideo = false;
+        State.Modes.InsertMode = false;
+        State.Modes.LineFeedNewLine = false;
+        State.Modes.LeftRightMarginMode = false;
+        State.Modes.CursorVisible = true;
+
+        State.Attributes = CharAttributes.Default;
+        State.SavedAttributes = CharAttributes.Default;
+        State.SavedCursorX = 0;
+        State.SavedCursorY = 0;
+        State.WrapPending = false;
+
+        _g0 = 'B';
+        _g1 = 'B';
+        _activeCharset = 0;
+
+        Buffer.ResetScrollRegion();
+        Buffer.ResetHorizontalScrollRegion();
+
+        CursorPositionSet(1, 1);
     }
 
     private void AlignmentTest()

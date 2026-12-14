@@ -84,35 +84,36 @@ public class TerminalDecoderTests
     }
 
     [Fact]
-    public void Decrqss_Sgr_RespondsWithCurrentAttributes()
+    public void Decrqm_DecPrivateMode_ReportsSetAndReset()
     {
         TerminalDecoder decoder = CreateDecoder();
         string? response = null;
         decoder.SendOutput = bytes => response = Encoding.UTF8.GetString(bytes);
 
-        decoder.Write(Encoding.UTF8.GetBytes("\x1b[1;31m\x1b[?1$p"));
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?25h\x1b[?25$p"));
+        Assert.Equal("\x1b[?25;1$y", response);
 
-        Assert.NotNull(response);
-        Assert.StartsWith("\x1bP1$r1;31", response);
-        Assert.EndsWith("\x1b\\", response);
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?25l\x1b[?25$p"));
+        Assert.Equal("\x1b[?25;2$y", response);
     }
 
     [Fact]
-    public void Decrqss_CursorStyle_RespondsWithInvalid()
+    public void Decrqm_Defaults_ReportSetAndReset()
     {
-        // Cursor style is a renderer concern; the engine no longer tracks DECSCUSR state.
         TerminalDecoder decoder = CreateDecoder();
-
         string? response = null;
         decoder.SendOutput = bytes => response = Encoding.UTF8.GetString(bytes);
 
+        // Cursor blink (?12) defaults on, origin mode (?6) defaults off.
         decoder.Write(Encoding.UTF8.GetBytes("\x1b[?12$p"));
+        Assert.Equal("\x1b[?12;1$y", response);
 
-        Assert.Equal("\x1bP0$r\x1b\\", response);
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?6$p"));
+        Assert.Equal("\x1b[?6;2$y", response);
     }
 
     [Fact]
-    public void Decrqss_Unknown_RespondsWithInvalid()
+    public void Decrqm_UnknownMode_ReportsNotRecognised()
     {
         TerminalDecoder decoder = CreateDecoder();
         string? response = null;
@@ -120,7 +121,59 @@ public class TerminalDecoderTests
 
         decoder.Write(Encoding.UTF8.GetBytes("\x1b[?999$p"));
 
-        Assert.Equal("\x1bP0$r\x1b\\", response);
+        Assert.Equal("\x1b[?999;0$y", response);
+    }
+
+    [Fact]
+    public void Decrqm_AnsiMode_ReportsInsertMode()
+    {
+        TerminalDecoder decoder = CreateDecoder();
+        string? response = null;
+        decoder.SendOutput = bytes => response = Encoding.UTF8.GetString(bytes);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[4h\x1b[4$p"));
+        Assert.Equal("\x1b[4;1$y", response);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[4l\x1b[4$p"));
+        Assert.Equal("\x1b[4;2$y", response);
+    }
+
+    [Fact]
+    public void Decstr_RestoresTheVt100State_WithoutTouchingTheScreen()
+    {
+        TerminalDecoder decoder = CreateDecoder();
+
+        decoder.Write(Encoding.UTF8.GetBytes("AB"));
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[1;31m"));
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?25l\x1b[?6h\x1b[?5h\x1b[?69h"));
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[5;10r\x1b[10;10H"));
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[!p"));
+
+        Assert.True(decoder.State.Modes.CursorVisible);
+        Assert.False(decoder.State.Modes.OriginMode);
+        Assert.False(decoder.State.Modes.ReverseVideo);
+        Assert.False(decoder.State.Modes.LeftRightMarginMode);
+        Assert.True(decoder.State.Modes.AutoWrap);
+        Assert.False(decoder.State.Attributes.Bold);
+
+        Assert.Equal(0, decoder.State.CursorX);
+        Assert.Equal(0, decoder.State.CursorY);
+        Assert.Equal(0, decoder.Buffer.ScrollTop);
+        Assert.Equal(decoder.Buffer.Rows - 1, decoder.Buffer.ScrollBottom);
+
+        Assert.Equal('A', decoder.Buffer.GetCell(0, 0).Character.Value);
+        Assert.Equal('B', decoder.Buffer.GetCell(0, 1).Character.Value);
+    }
+
+    [Fact]
+    public void Decstr_LeavesTheXtermExtensionsAlone()
+    {
+        TerminalDecoder decoder = CreateDecoder();
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1002h\x1b[?2004h\x1b[!p"));
+
+        Assert.Equal(MouseTrackingMode.ButtonEvent, decoder.State.Modes.MouseTracking);
+        Assert.True(decoder.State.Modes.BracketedPaste);
     }
 
     [Fact]

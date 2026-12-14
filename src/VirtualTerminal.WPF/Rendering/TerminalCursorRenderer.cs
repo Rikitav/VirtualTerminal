@@ -65,8 +65,21 @@ public abstract class TerminalCursorRenderer
     public abstract void MoveTo(Rect cellRect);
 
     /// <summary>
-    /// Draws the cursor into <paramref name="context"/> for the current state.
+    /// Draws the cursor into <paramref name="context"/> for the current state. Does nothing while
+    /// <see cref="IsCursorVisible"/> is <see langword="false"/>, so a renderer cannot draw a cursor
+    /// the terminal has hidden.
     /// </summary>
     /// <param name="context">The drawing context, with the padding transform already applied.</param>
-    public abstract void Render(DrawingContext context);
+    public void Render(DrawingContext context)
+    {
+        if (IsCursorVisible)
+            RenderCore(context);
+    }
+
+    /// <summary>
+    /// Draws the visible cursor. <see cref="Render"/> calls this only while the cursor is visible;
+    /// override it when deriving a custom cursor.
+    /// </summary>
+    /// <param name="context">The drawing context, with the padding transform already applied.</param>
+    protected abstract void RenderCore(DrawingContext context);
 }

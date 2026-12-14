@@ -61,8 +61,20 @@ public abstract class TerminalCursorRenderer
     public abstract void MoveTo(RectangleF cellRect);
 
     /// <summary>
-    /// Draws the cursor for the current state.
+    /// Draws the cursor for the current state. Does nothing while <see cref="IsCursorVisible"/> is
+    /// <see langword="false"/>, so a renderer cannot draw a cursor the terminal has hidden.
     /// </summary>
     /// <param name="graphics">The graphics to paint into, in control coordinates.</param>
-    public abstract void Render(Graphics graphics);
+    public void Render(Graphics graphics)
+    {
+        if (IsCursorVisible)
+            RenderCore(graphics);
+    }
+
+    /// <summary>
+    /// Draws the visible cursor. <see cref="Render"/> calls this only while the cursor is visible;
+    /// override it when deriving a custom cursor.
+    /// </summary>
+    /// <param name="graphics">The graphics to paint into, in control coordinates.</param>
+    protected abstract void RenderCore(Graphics graphics);
 }

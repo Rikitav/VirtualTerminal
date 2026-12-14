@@ -47,9 +47,9 @@ public sealed class DefaultTerminalCursorRenderer : TerminalCursorRenderer
     public override void MoveTo(Rect cellRect) => _currentRect = cellRect;
 
     /// <inheritdoc/>
-    public override void Render(DrawingContext context)
+    protected override void RenderCore(DrawingContext context)
     {
-        if (!IsCursorVisible || (CursorBlinkMode && !_blinkOn))
+        if (CursorBlinkMode && !_blinkOn)
             return;
 
         Rect shapeRect = Shape switch

@@ -120,9 +120,9 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
     }
 
     /// <inheritdoc/>
-    public override void Render(DrawingContext context)
+    protected override void RenderCore(DrawingContext context)
     {
-        if (!IsCursorVisible || !_hasTarget)
+        if (!_hasTarget)
             return;
 
         if (_animating)
@@ -151,7 +151,9 @@ public sealed class LandingTerminalCursorRenderer : TerminalCursorRenderer
             _timer.Stop();
         }
 
-        TerminalControl?.InvalidateVisual();
+        // A hidden cursor is not drawn, so there is nothing to repaint while it glides.
+        if (IsCursorVisible)
+            TerminalControl?.InvalidateVisual();
     }
 
     private double Progress() =>
