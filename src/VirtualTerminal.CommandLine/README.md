@@ -14,7 +14,7 @@ Either one plugs straight into the `TerminalControl` of the WPF, Avalonia or Win
 ### Reference the project
 
 1. Add a project or package reference to `VirtualTerminal.CommandLine`; it already references `VirtualTerminal`.
-2. It targets `net10.0`, so a `net10.0` or `net10.0-windows` app can reference it.
+2. It targets `net11.0`, so a `net11.0` or `net11.0-windows` app can reference it.
 
 ### Basic usage
 

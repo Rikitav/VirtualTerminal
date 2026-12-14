@@ -1,6 +1,6 @@
 ## VirtualTerminal.SecureShell
 
-**VirtualTerminal.SecureShell** is the SSH addon for the core `VirtualTerminal` library. `SecureShellSession` drives a remote shell through [`SSH.NET`](https://github.com/sshnet/SSH.NET) and plugs into the `TerminalControl` of the WPF, Avalonia or WinForms packages (the addon targets `net10.0-windows`).
+**VirtualTerminal.SecureShell** is the SSH addon for the core `VirtualTerminal` library. `SecureShellSession` drives a remote shell through [`SSH.NET`](https://github.com/sshnet/SSH.NET) and plugs into the `TerminalControl` of the WPF, Avalonia or WinForms packages (the addon targets `net11.0-windows`).
 
 ---
 

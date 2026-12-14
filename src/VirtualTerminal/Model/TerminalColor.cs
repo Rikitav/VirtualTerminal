@@ -4,7 +4,7 @@ namespace VirtualTerminal.Model;
 
 /// <summary>
 /// A platform-independent 32-bit ARGB color. Replaces the previous <see cref="System.Drawing.Color"/>
-/// usage in the core engine so <c>VirtualTerminal</c> can target <c>net10.0</c> without
+/// usage in the core engine so <c>VirtualTerminal</c> can target <c>net11.0</c> without
 /// Windows-only dependencies.
 /// </summary>
 public readonly struct TerminalColor : IEquatable<TerminalColor>

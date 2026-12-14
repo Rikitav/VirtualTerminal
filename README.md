@@ -15,7 +15,7 @@ It decodes terminal escape sequences into a cross-platform screen buffer and rea
 | `VirtualTerminal.SecureShell` | `SecureShellSession`, an SSH.NET-backed remote shell. |
 | `tests/VirtualTerminal.TestApp` | WPF demo: sessions, a multiplexer, and optional visual effects. |
 
-Target frameworks: `net10.0` for the engine, the Avalonia control and `VirtualTerminal.CommandLine`; `net10.0-windows` for the WPF and WinForms controls and `VirtualTerminal.SecureShell`.
+Target frameworks: `net11.0` for the engine, the Avalonia control and `VirtualTerminal.CommandLine`; `net11.0-windows` for the WPF and WinForms controls and `VirtualTerminal.SecureShell`.
 
 ## Quick start
 
