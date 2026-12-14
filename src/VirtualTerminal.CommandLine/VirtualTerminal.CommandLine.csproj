@@ -8,7 +8,8 @@
     <RootNamespace>VirtualTerminal</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>True</IsAotCompatible>
-
+    <EnableWindowsTargeting>True</EnableWindowsTargeting>
+	  
     <BaseOutputPath>..\..\bin</BaseOutputPath>
     <DocumentationFile>..\docs\reference\$(AssemblyName).xml</DocumentationFile>
 
