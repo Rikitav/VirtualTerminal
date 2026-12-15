@@ -46,6 +46,7 @@ public partial class TerminalControl : Control
     private DateTime _suppressRenderUntil = DateTime.MinValue;
     private bool _invalidatePending;
     private bool _rendererConfigured;
+    private Point _contentOffset;
     private bool _disposed;
 
     private int _lastCursorX = -1;
@@ -170,6 +171,65 @@ public partial class TerminalControl : Control
     /// </summary>
     [DefaultValue(1.0)]
     public double LineHeight { get; set; } = 1.0;
+
+    /// <summary>
+    /// Gets the size of one character cell in pixels, or a zero size until the renderer has been
+    /// configured (font resolved and control created).
+    /// </summary>
+    public SizeF CellSize => _rendererConfigured ? _renderer.CellSize : default;
+
+    /// <summary>
+    /// Gets the caret (terminal cursor) cell as a rectangle in control coordinates, including
+    /// <see cref="Control.Padding"/>, or <see langword="null"/> when there is no session, the view
+    /// is scrolled back, or the renderer is not configured yet. Effects that want to spawn
+    /// something at the caret anchor on this.
+    /// </summary>
+    public RectangleF? CaretBounds
+    {
+        get
+        {
+            if (_decoder is null || !_rendererConfigured || _scrollOffset > 0)
+                return null;
+
+            SizeF cell = _renderer.CellSize;
+            if (cell.Width <= 0 || cell.Height <= 0)
+                return null;
+
+            TerminalState state = _decoder.State;
+            return new RectangleF(
+                Padding.Left + (state.CursorX * cell.Width),
+                Padding.Top + (state.CursorY * cell.Height),
+                cell.Width,
+                cell.Height);
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the offset applied to the rendered terminal content, in pixels. Shifting it
+    /// shakes the view without touching the layout; the uncovered strip is filled with the
+    /// terminal background.
+    /// </summary>
+    [DefaultValue(typeof(Point), "0, 0")]
+    public Point ContentOffset
+    {
+        get => _contentOffset;
+        set
+        {
+            if (_contentOffset == value)
+                return;
+
+            _contentOffset = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>
+    /// Raised after the terminal content has been painted, so a host can draw over it: a flash, a
+    /// particle burst, a caret popup. The <see cref="PaintEventArgs.Graphics"/> already carries
+    /// <see cref="ContentOffset"/>, and its coordinates are the control's client coordinates, so
+    /// <see cref="CaretBounds"/> and <see cref="CellSize"/> can be used directly.
+    /// </summary>
+    public event PaintEventHandler? OverlayPaint;
 
     /// <summary>
     /// Gets or sets how long the control waits after the last size change before it resizes the
@@ -492,7 +552,18 @@ public partial class TerminalControl : Control
         graphics.SmoothingMode = SmoothingMode.None;
         graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
+        // Clear the whole client area before the content is shifted, so an offset cannot leave stale pixels.
+        graphics.FillRectangle(_backgroundBrush, ClientRectangle);
+
+        GraphicsState state = graphics.Save();
+        Point offset = _contentOffset;
+        if (offset != Point.Empty)
+            graphics.TranslateTransform(offset.X, offset.Y);
+
         DrawTerminal(graphics);
+        OverlayPaint?.Invoke(this, e);
+
+        graphics.Restore(state);
     }
 
     private void DrawTerminal(Graphics graphics)
