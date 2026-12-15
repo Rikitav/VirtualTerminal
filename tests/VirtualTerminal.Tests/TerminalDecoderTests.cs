@@ -177,6 +177,48 @@ public class TerminalDecoderTests
     }
 
     [Fact]
+    public void MouseTrackingModes_MapToTheirOwnMode()
+    {
+        TerminalDecoder decoder = CreateDecoder();
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?9h"));
+        Assert.Equal(MouseTrackingMode.X10, decoder.State.Modes.MouseTracking);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1000h"));
+        Assert.Equal(MouseTrackingMode.ButtonPressRelease, decoder.State.Modes.MouseTracking);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1002h"));
+        Assert.Equal(MouseTrackingMode.ButtonEvent, decoder.State.Modes.MouseTracking);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1003h"));
+        Assert.Equal(MouseTrackingMode.AnyEvent, decoder.State.Modes.MouseTracking);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1000l"));
+        Assert.Equal(MouseTrackingMode.Off, decoder.State.Modes.MouseTracking);
+    }
+
+    [Fact]
+    public void Decrqm_ReportsTheActiveMouseMode()
+    {
+        TerminalDecoder decoder = CreateDecoder();
+        string? response = null;
+        decoder.SendOutput = bytes => response = Encoding.UTF8.GetString(bytes);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1000h\x1b[?1000$p"));
+        Assert.Equal("\x1b[?1000;1$y", response);
+
+        // Only the mode that was set reports as set.
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1002$p"));
+        Assert.Equal("\x1b[?1002;2$y", response);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1003h\x1b[?1000$p"));
+        Assert.Equal("\x1b[?1000;2$y", response);
+
+        decoder.Write(Encoding.UTF8.GetBytes("\x1b[?1003$p"));
+        Assert.Equal("\x1b[?1003;1$y", response);
+    }
+
+    [Fact]
     public void Osc9_RaisesNotificationReceived()
     {
         TerminalDecoder decoder = CreateDecoder();

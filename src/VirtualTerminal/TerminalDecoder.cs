@@ -1441,6 +1441,7 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
                     State.Modes.BackspaceSendsControlH = set;
                     break;
 
+                case 9:
                 case 1000:
                 case 1002:
                 case 1003:
@@ -1453,9 +1454,10 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
 
                         State.Modes.MouseTracking = mode switch
                         {
+                            9 => MouseTrackingMode.X10,
                             1002 => MouseTrackingMode.ButtonEvent,
                             1003 => MouseTrackingMode.AnyEvent,
-                            _ => MouseTrackingMode.X10,
+                            _ => MouseTrackingMode.ButtonPressRelease,
                         };
 
                         break;
@@ -1577,7 +1579,8 @@ public sealed class TerminalDecoder : IVtHandler, ITerminalDecoder
             66 => ModeStatus(modes.ApplicationKeypad),
             67 => ModeStatus(modes.BackspaceSendsControlH),
             69 => ModeStatus(modes.LeftRightMarginMode),
-            1000 => ModeStatus(modes.MouseTracking == MouseTrackingMode.X10),
+            9 => ModeStatus(modes.MouseTracking == MouseTrackingMode.X10),
+            1000 => ModeStatus(modes.MouseTracking == MouseTrackingMode.ButtonPressRelease),
             1002 => ModeStatus(modes.MouseTracking == MouseTrackingMode.ButtonEvent),
             1003 => ModeStatus(modes.MouseTracking == MouseTrackingMode.AnyEvent),
             1004 => ModeStatus(modes.FocusReporting),
