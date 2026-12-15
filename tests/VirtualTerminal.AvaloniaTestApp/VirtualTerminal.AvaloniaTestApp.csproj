@@ -28,4 +28,10 @@
     <ProjectReference Include="..\..\src\VirtualTerminal.Avalonia\VirtualTerminal.Avalonia.csproj" />
     <ProjectReference Include="..\..\src\VirtualTerminal.CommandLine\VirtualTerminal.CommandLine.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\VirtualTerminal.TestApp\Effects\Bellbang\sfx\*.wav"
+          Link="Effects\Bellbang\sfx\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

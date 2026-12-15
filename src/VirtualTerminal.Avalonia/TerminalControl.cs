@@ -164,6 +164,38 @@ public partial class TerminalControl : TemplatedControl, IDisposable
     }
 
     /// <summary>
+    /// Gets the size of one character cell in device-independent pixels, or a zero size until the
+    /// renderer has been configured (font resolved and control attached).
+    /// </summary>
+    public Size CellSize => _rendererConfigured ? _renderer.CellSize : default;
+
+    /// <summary>
+    /// Gets the caret (terminal cursor) cell as a rectangle in control coordinates, including
+    /// <see cref="TemplatedControl.Padding"/>, or <see langword="null"/> when there is no session,
+    /// the view is scrolled back, or the renderer is not configured yet. Effects that want to spawn
+    /// something at the caret anchor on this.
+    /// </summary>
+    public Rect? CaretBounds
+    {
+        get
+        {
+            if (_decoder is null || !_rendererConfigured || _scrollOffset > 0)
+                return null;
+
+            Size cell = _renderer.CellSize;
+            if (cell.Width <= 0 || cell.Height <= 0)
+                return null;
+
+            TerminalState state = _decoder.State;
+            return new Rect(
+                Padding.Left + (state.CursorX * cell.Width),
+                Padding.Top + (state.CursorY * cell.Height),
+                cell.Width,
+                cell.Height);
+        }
+    }
+
+    /// <summary>
     /// Gets or sets the maximum number of scrollback lines retained.
     /// </summary>
     public int ScrollbackLines

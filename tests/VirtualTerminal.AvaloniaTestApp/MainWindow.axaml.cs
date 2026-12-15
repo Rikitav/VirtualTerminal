@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using VirtualTerminal.Controls;
+using VirtualTerminal.AvaloniaTestApp.Effects;
 using VirtualTerminal.Cursors;
 using VirtualTerminal.Interfaces;
 
@@ -104,6 +105,15 @@ public partial class MainWindow : Window
             ResizeSettleDelay = TimeSpan.Zero,
             ResizeRenderSuppression = TimeSpan.Zero,
         };
+
+        // Optional and entirely outside the control: the same effects the WPF demo uses.
+        BellFlashbang.Attach(terminal, new BellFlashbangOptions
+        {
+            SoundFilePath = Path.Combine(AppContext.BaseDirectory, "Effects", "Bellbang", "sfx", "lobotomy-sound-effect.wav"),
+            FlashHold = TimeSpan.FromSeconds(0.5),
+            FlashDuration = TimeSpan.FromSeconds(15),
+        });
+        PowerMode.Attach(terminal);
 
         if (session != null)
         {
